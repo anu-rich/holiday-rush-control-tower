@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How the Control Tower computes</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .doc { max-width: 52rem; padding-bottom: 3rem; }
+    .doc h2 { margin-top: 2rem; padding-top: 0.5rem; border-top: 1px solid var(--line); }
+    .doc code { font-size: 0.9em; }
+    .doc dt { font-weight: 600; margin-top: 0.6rem; }
+    .doc dd { margin: 0.1rem 0 0 0; }
+    .doc table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    .doc th, .doc td { text-align: left; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-row" style="max-width: 52rem">
+      <div>
+        <h1>How the Control Tower computes</h1>
+        <p class="sub"><a href="index.html">Back to the Control Tower</a></p>
+      </div>
+    </div>
+  </header>
+  <main class="wrap doc">
+    <p>Every figure comes from the CrunchCo dataset loaded into SCO's data model (<code>SC_Data</code>), computed for one
+      <strong>as-of date</strong>: 2026-12-11 by default, the day the snapshot was taken, so the numbers stay the same on every day
+      you look. Days are calendar days. Stock is valued at the purchase price of each part (purchase order line value / quantity);
+      baskets at their selling price (sales order line value / quantity). The REST API returns the exact figures; SCO's Business KPIs
+      measure the same things inside SCO (SCO rounds percentage KPIs up to a whole percent).</p>
+
+    <h2 id="lines">The "Today" list</h2>
+    <p>Each line is one issue in SCO's Issue Management, ranked by the money at stake. Four lines come from SCO Business KPIs with
+      issue generation switched on; each KPI runs on a small IRIS BI cube whose facts are the things to act on:</p>
+    <table>
+      <thead><tr><th>Line</th><th>Raised by</th><th>One issue per</th><th>Money at stake</th></tr></thead>
+      <tbody>
+        <tr><td>Stock to clear</td><td>KPI <code>HRCTStockToClear</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>purchase value of expired lots and lots too close to expiry</td></tr>
+        <tr><td>Call a supplier</td><td>KPI <code>HRCTSuppliersToCall</code> on cube <code>HRCTSupplierRisk</code></td><td>supplier</td><td>value of its open purchase orders due in the next 7 days</td></tr>
+        <tr><td>Chase late store orders</td><td>KPI <code>HRCTOrdersToChase</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>value of the late store orders</td></tr>
+        <tr><td>Raise a basket's plan</td><td>KPI <code>HRCTBasketsAbovePlan</code> on cube <code>HRCTBasketPlan</code></td><td>basket</td><td>units booked above plan, at the basket price</td></tr>
+        <tr><td>Damp air</td><td>an external-event issue created through SCO's Data API</td><td>forecast event</td><td>purchase value of cookies, candy and snacks that can still ship</td></tr>
+      </tbody>
+    </table>
+    <p>SCO's own per-minute task (<code>SC.Tasks.MasterTask</code>) raises an issue when a subject starts to qualify and closes it as
+      "no longer valid" when it stops. Closing a line closes its SCO issue with your note as the comment
+      (<code>POST /scbi/v1/closeissue</code>; SCO keeps it as the issue's resolution note) and records the note for the day, so the
+      line is not raised again until the next as-of date.</p>
+    <p>SCO 1.7.3 raises an issue KPI's issue only once per record: once that issue is closed, SCO never raises another one for the
+      same record, even when the condition comes back. When a subject qualifies again (on a new as-of date, or after an as-of change
+      closed its issue as no longer valid), the application raises a follow-up issue with the same fields through SCO's Data API
+      (uid <code>HRCT-</code>KPI<code>-</code>subject<code>-</code>date); SCO's task then keeps it open or closes it like its own.
+      A line whose issue someone closed directly in SCO counts as handled, with SCO's resolution note.</p>
+
+    <h2 id="suppliers">Supplier on-time vs requested</h2>
+    <dl>
+      <dt>Delivered</dt><dd>a supply shipment with a delivery date on or before the as-of date.</dd>
+      <dt>Late</dt><dd>delivered more than 8 hours after the requested delivery time; early when more than 8 hours before. This is the
+        rule of SCO's built-in <code>SupplyShipmentCube</code> (dimension <code>actualVsRequestedDelivery</code>), which the KPI
+        <code>HRCTSupplierLatePct</code> uses directly. In this dataset every difference is a whole number of days.</dd>
+      <dt>On time</dt><dd>the tile shows the share of deliveries that were not late (on time or early).</dd>
+      <dt>Call today</dt><dd>a supplier that was late on 20 percent or more of its deliveries and has purchase orders that are not Closed
+        with a requested delivery date 1 to 7 days after the as-of date. The line lists the two products with the most units due.</dd>
+    </dl>
+
+    <h2 id="stock">Stock that expires within 21 days</h2>
+    <dl>
+      <dt>In stock</dt><dd>an inventory record (lot) with a quantity above 0.</dd>
+      <dt>Days left</dt><dd>expiration date minus the as-of date, in calendar days.</dd>
+      <dt>Expired</dt><dd>0 days left or fewer: pull it from the pick faces.</dd>
+      <dt>Too close to expiry to ship</dt><dd>1 to 21 days left: stores need three weeks of shelf life (the contest's rule for the
+        next-lot API), so these lots can no longer ship to stores.</dd>
+      <dt>Ship first</dt><dd>22 to 28 days left: these lots leave the ship window within 7 days, so they go out first this week.</dd>
+      <dt>Next lot to pick</dt><dd><code>GET /hrct/api/v1/items/{item}/next-lot</code> returns the in-stock lot that expires next among
+        the lots with more than 21 days left.</dd>
+    </dl>
+
+    <h2 id="orders">Store orders past the committed date</h2>
+    <dl>
+      <dt>Late store order</dt><dd>a sales order that is not Closed and whose committed delivery date is before the as-of date.</dd>
+      <dt>In transit</dt><dd>it has a shipment that has not been delivered; the carrier is that shipment's carrier. "Past the carrier's
+        ETA" counts shipments whose ETA is also before the as-of date.</dd>
+      <dt>Not shipped</dt><dd>no shipment yet: ship it today.</dd>
+    </dl>
+
+    <h2 id="plan">Revenue by basket vs demand plan</h2>
+    <dl>
+      <dt>Revenue</dt><dd>sales order lines of store orders placed on or before the as-of date, by basket.</dd>
+      <dt>Demand plan</dt><dd>the plan rows for the 28 days after the as-of date, prorated by calendar days when a plan period only
+        partly overlaps them.</dd>
+      <dt>Booked</dt><dd>order lines whose order's requested ship date falls in those 28 days.</dd>
+      <dt>Above plan</dt><dd>booked units exceed the plan: the planner should raise it, because parts are bought to plan.</dd>
+    </dl>
+
+    <h2 id="humidity">Damp air in the next 48 hours</h2>
+    <dl>
+      <dt>Forecast</dt><dd>hourly relative humidity at the distribution center (40.26407, -76.79541) from Open-Meteo; if it does not
+        answer, the US National Weather Service gridpoint forecast; if neither answers, a recorded Open-Meteo forecast shipped with the
+        application. A Data Integration service in SCO's production fetches it every hour and stores it as records of the custom
+        object <code>HumidityReading</code>, which the application creates through SCO's Data Model API.</dd>
+      <dt>Damp hour</dt><dd>85 percent relative humidity or more. The window is the 48 hours from the forecast's first hour.</dd>
+      <dt>Issue</dt><dd>3 or more damp hours open one SCO issue for the event; it closes automatically when a later forecast drops below
+        that.</dd>
+      <dt>Exposed goods</dt><dd>cookies, candy and snacks in lots that can still ship (more than 21 days left); lots already counted in
+        "stock to clear" are not counted again. The forecast is outdoor air: dock doors and unheated zones follow it.</dd>
+      <dt>Time</dt><dd>the weather is real time and is not tied to the as-of date; the tile shows its source and when it was fetched.</dd>
+      <dt>Data licence</dt><dd>Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a>, licensed under
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; the recorded forecast is Open-Meteo data too.
+        US National Weather Service data is in the public domain.</dd>
+    </dl>
+  </main>
+</body>
+</html>

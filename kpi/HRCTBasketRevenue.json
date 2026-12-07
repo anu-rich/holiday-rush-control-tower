@@ -1,0 +1,25 @@
+{
+  "name": "HRCTBasketRevenue",
+  "label": "Revenue by gift basket",
+  "description": "Revenue of store orders placed up to the as-of date, by gift basket.",
+  "type": "DeepSee",
+  "baseObject": "Product",
+  "status": "Active",
+  "issueKpi": false,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HRCTBasketPlan",
+    "kpiMeasure": "Revenue",
+    "valueType": "raw",
+    "kpiConditions": [
+      "[ProductType].[H1].[Type].&[Product]"
+    ],
+    "kpiDimensions": [
+      {
+        "name": "basket",
+        "label": "Basket",
+        "cubeDimension": "[Product].[H1].[Name]"
+      }
+    ]
+  }
+}

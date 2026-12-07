@@ -1,0 +1,12 @@
+{
+  "objectName": "HumidityReading",
+  "description": "Hourly relative humidity at a site, from a weather forecast or a sensor",
+  "attributes": [
+    {"name": "locationId", "dataType": "String", "maxLength": 64, "required": 1, "description": "SCO location uid of the site"},
+    {"name": "observedAt", "dataType": "DateTime", "required": 1, "description": "UTC hour the reading is for"},
+    {"name": "relativeHumidity", "dataType": "Numeric", "required": 0, "description": "Relative humidity in percent"},
+    {"name": "temperatureC", "dataType": "Numeric", "required": 0, "description": "Air temperature in degrees Celsius"},
+    {"name": "source", "dataType": "String", "maxLength": 32, "required": 0, "description": "Where the reading comes from, for example open meteo, nws or fixture"},
+    {"name": "isForecast", "dataType": "Boolean", "required": 0, "description": "True for forecast hours, false for observed hours"}
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "name": "HRCTLateStoreOrders",
+  "label": "Store orders past their committed delivery date",
+  "description": "Store orders that are not closed and whose committed delivery date is before the as-of date.",
+  "type": "DeepSee",
+  "baseObject": "SalesOrder",
+  "status": "Active",
+  "watchingThreshold": 20,
+  "warningThreshold": 50,
+  "issueKpi": false,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HRCTStoreOrderRisk",
+    "kpiMeasure": "%COUNT",
+    "valueType": "raw",
+    "kpiConditions": [
+      "[DeliveryRisk].[H1].[Risk].&[PastCommitted]"
+    ],
+    "kpiDimensions": [
+      {
+        "name": "store",
+        "label": "Store",
+        "cubeDimension": "[Customer].[H1].[Name]"
+      },
+      {
+        "name": "carrier",
+        "label": "Carrier",
+        "cubeDimension": "[Carrier].[H1].[Name]"
+      },
+      {
+        "name": "status",
+        "label": "Order status",
+        "cubeDimension": "[Status].[H1].[Status]"
+      }
+    ]
+  }
+}

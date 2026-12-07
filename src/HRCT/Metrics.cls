@@ -1,0 +1,598 @@
+Include %occInclude
+
+/// The numbers behind the five tiles and the action list, computed with SQL from SCO's SC_Data
+/// tables for the as-of date (<class>HRCT.AsOf</class>). Days are calendar days; times are compared
+/// as stored (the contest data has no time zones). Money is valued at the dataset's own prices:
+/// the purchase price of a part (purchase order line value / quantity) and the selling price of a
+/// basket (sales order line value / quantity).
+/// <p>The summary methods return dynamic objects; the cubes call the small "Fact" and "Lookup"
+/// methods once per fact, which read the summaries through a short per-process cache.</p>
+Class HRCT.Metrics
+{
+
+/// A delivery is late when it arrives more than this many hours after the requested time, early when
+/// more than this many hours before (the rule of SCO's SupplyShipmentCube).
+Parameter LATEHOURS = 8;
+
+/// A supplier gets a call when this share of its deliveries or more was late and orders are due.
+Parameter CALLSHARE = 0.2;
+
+/// Purchase orders count as due when their requested delivery date is 1 to DUEDAYS days after the as-of date.
+Parameter DUEDAYS = 7;
+
+/// Days of demand plan that are compared with booked store orders.
+Parameter PLANDAYS = 28;
+
+/// Lots with 22 to 21 + SHIPFIRSTDAYS days left leave the ship window within that many days.
+Parameter SHIPFIRSTDAYS = 7;
+
+/// Product categories that suffer in damp air (cookies go soft, candy canes get sticky, popcorn goes stale).
+Parameter SENSITIVE = "Candy,Cookies,Snacks";
+
+/// Seconds that a summary is reused within one process.
+Parameter MEMOSECONDS = 5;
+
+// ------------------------------------------------------------------ shared lookups
+
+/// Product facts: info(uid) = $lb(name, type, category), cost(uid) = unit purchase price,
+/// price(uid) = unit selling price.
+ClassMethod Products(Output info, Output cost, Output price)
+{
+	kill info, cost, price
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name, ""type"" AS ptype, productCategory FROM SC_Data.Product")
+	while rs.%Next() {
+		set info(rs.%Get("uid")) = $listbuild(rs.%Get("name"), rs.%Get("ptype"), rs.%Get("productCategory"))
+	}
+	for table = "PurchaseOrderLine", "SalesOrderLine" {
+		kill v, q
+		set rs = ##class(HRCT.Util.SQL).Run("SELECT productId, quantity, ""value"" AS amount FROM SC_Data."_table)
+		while rs.%Next() {
+			set p = rs.%Get("productId")
+			if p = "" continue
+			set v(p) = $get(v(p)) + rs.%Get("amount"), q(p) = $get(q(p)) + rs.%Get("quantity")
+		}
+		set p = ""
+		for {
+			set p = $order(q(p), 1, n)
+			quit:p=""
+			if 'n continue
+			if table = "PurchaseOrderLine" {
+				set cost(p) = v(p) / n
+			} else {
+				set price(p) = v(p) / n
+			}
+		}
+	}
+}
+
+/// One value from a small lookup table that the cubes use per fact: "productName", "category",
+/// "cost" (unit purchase price), "customerName", "carrierName", "orderCarrier" (carrier name of an
+/// order's first shipment). Each table is loaded once a minute per process.
+ClassMethod Lookup(map As %String, key As %String) As %String
+{
+	if key = "" quit ""
+	set now = $zhorolog, loaded = $get(^||HRCT.Map(map))
+	if (loaded = "") || (now < loaded) || ((now - loaded) > 60) {
+		kill ^||HRCT.Map(map)
+		do ..LoadMap(map)
+		set ^||HRCT.Map(map) = now
+	}
+	quit $get(^||HRCT.Map(map, key))
+}
+
+ClassMethod LoadMap(map As %String) [ Private ]
+{
+	if (map = "productName") || (map = "category") || (map = "cost") {
+		do ..Products(.info, .cost)
+		set p = ""
+		for {
+			set p = $order(info(p), 1, row)
+			quit:p=""
+			set ^||HRCT.Map("productName", p) = $listget(row, 1)
+			set ^||HRCT.Map("category", p) = $listget(row, 3)
+			set ^||HRCT.Map("cost", p) = $get(cost(p), 0)
+		}
+		set now = $zhorolog
+		for m = "productName", "category", "cost" { set ^||HRCT.Map(m) = now }
+		quit
+	}
+	if (map = "customerName") || (map = "carrierName") {
+		set table = $select(map = "customerName":"Customer", 1:"Carrier")
+		set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name FROM SC_Data."_table)
+		while rs.%Next() { set ^||HRCT.Map(map, rs.%Get("uid")) = rs.%Get("name") }
+		quit
+	}
+	if map = "orderCarrier" {
+		set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, carrierId FROM SC_Data.SalesShipment")
+		while rs.%Next() { set carrierOf(rs.%Get("uid")) = rs.%Get("carrierId") }
+		set rs = ##class(HRCT.Util.SQL).Run("SELECT salesOrderId, salesShipmentId FROM SC_Data.SalesShipmentLine")
+		while rs.%Next() {
+			set o = rs.%Get("salesOrderId"), s = rs.%Get("salesShipmentId")
+			if (o '= "") && (s '= "") set first(o, s) = ""
+		}
+		set o = ""
+		for {
+			set o = $order(first(o))
+			quit:o=""
+			set s = $order(first(o, ""))
+			set c = $get(carrierOf(s))
+			set ^||HRCT.Map(map, o) = $select(c = "":"Unknown", 1:..Lookup("carrierName", c))
+		}
+		quit
+	}
+}
+
+/// A summary method's result (Suppliers, Stock, StoreOrders, Baskets, Sites), reused for a few
+/// seconds within one process so that a cube build does not repeat the same queries per fact.
+ClassMethod Cached(method As %String, asOf As %String = "") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf), key = method_" "_asOf, now = $zhorolog
+	if $data(^||HRCT.Memo(key), entry) {
+		set age = now - $listget(entry, 1)
+		if (age >= 0) && (age < ..#MEMOSECONDS) quit {}.%FromJSON($listget(entry, 2))
+	}
+	set result = $classmethod("HRCT.Metrics", method, asOf)
+	set ^||HRCT.Memo(key) = $listbuild(now, result.%ToJSON())
+	quit result
+}
+
+/// Forget cached summaries in this process (after data or the as-of date changed).
+ClassMethod Forget()
+{
+	kill ^||HRCT.Memo, ^||HRCT.Map
+}
+
+/// Money rounded to cents, as a number.
+ClassMethod Money(value As %Numeric) As %Numeric [ CodeMode = expression ]
+{
++$normalize(+value, 2)
+}
+
+/// A share as a percentage with two decimals, as a number.
+ClassMethod Pct(part As %Numeric, whole As %Numeric) As %Numeric [ CodeMode = expression ]
+{
+$select(+whole = 0:0, 1:+$normalize((part * 100) / whole, 2))
+}
+
+// ------------------------------------------------------------------ tile 1: suppliers
+
+/// Delivery performance of every supplier (deliveries up to the as-of date) and its purchase orders
+/// due in the next DUEDAYS days: {asOf, lateHours, callShare, dueFrom, dueTo, delivered, late, early,
+/// onTime, latePct, onTimePct, suppliers: [{id, name, delivered, late, early, onTime, latePct, band,
+/// dueOrders, dueValue, dueUnits, items: [{productId, name, units}], call}]}.
+ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
+	set from = today + 1, to = today + ..#DUEDAYS, limit = ..#LATEHOURS
+	do ..Products(.info)
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT supplierId, actualTimeOfArrival, requestedTimeOfArrival FROM SC_Data.SupplyShipment WHERE actualTimeOfArrival IS NOT NULL")
+	while rs.%Next() {
+		set id = rs.%Get("supplierId"), arrived = rs.%Get("actualTimeOfArrival")
+		set day = ##class(HRCT.Util.SQL).Day(arrived)
+		if (id = "") || (day = "") || (day > today) continue
+		set hours = ##class(HRCT.Util.SQL).Hours(rs.%Get("requestedTimeOfArrival"), arrived)
+		set bucket = $select(hours = "":"onTime", hours > limit:"late", hours < (-limit):"early", 1:"onTime")
+		set s(id, "delivered") = $get(s(id, "delivered")) + 1
+		set s(id, bucket) = $get(s(id, bucket)) + 1
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, supplierId, requestedDeliveryDate FROM SC_Data.PurchaseOrder WHERE orderStatus <> 'Closed'")
+	while rs.%Next() {
+		set day = ##class(HRCT.Util.SQL).Day(rs.%Get("requestedDeliveryDate"))
+		if (day = "") || (day < from) || (day > to) continue
+		set id = rs.%Get("supplierId"), po = rs.%Get("uid")
+		if (id = "") || (po = "") continue
+		set due(po) = id
+		set s(id, "dueOrders") = $get(s(id, "dueOrders")) + 1
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT purchaseOrderId, productId, quantity, ""value"" AS amount FROM SC_Data.PurchaseOrderLine")
+	while rs.%Next() {
+		set po = rs.%Get("purchaseOrderId")
+		if (po = "") || '$data(due(po), id) continue
+		set p = rs.%Get("productId"), units = +rs.%Get("quantity")
+		set s(id, "dueValue") = $get(s(id, "dueValue")) + rs.%Get("amount")
+		set s(id, "dueUnits") = $get(s(id, "dueUnits")) + units
+		if p '= "" set qty(id, p) = $get(qty(id, p)) + units
+	}
+	set result = {"asOf":(asOf), "lateHours":(limit), "callShare":(..#CALLSHARE + 0), "dueFrom":($zdate(from, 3)), "dueTo":($zdate(to, 3)), "suppliers":[]}
+	set (tDelivered, tLate, tEarly, tOnTime) = 0
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name FROM SC_Data.Supplier ORDER BY uid")
+	while rs.%Next() {
+		set id = rs.%Get("uid")
+		set delivered = +$get(s(id, "delivered")), late = +$get(s(id, "late"))
+		set early = +$get(s(id, "early")), onTime = +$get(s(id, "onTime"))
+		set share = $select(delivered:late / delivered, 1:0)
+		set dueOrders = +$get(s(id, "dueOrders"))
+		kill order
+		set p = ""
+		for {
+			set p = $order(qty(id, p), 1, units)
+			quit:p=""
+			set order(-units, p) = units
+		}
+		set list = [], k = ""
+		for {
+			set k = $order(order(k))
+			quit:k=""
+			set p = ""
+			for {
+				set p = $order(order(k, p), 1, units)
+				quit:p=""
+				do list.%Push({"productId":(p), "name":($listget($get(info(p)), 1)), "units":(+units)})
+			}
+		}
+		set entry = {
+			"id":(id), "name":(rs.%Get("name")),
+			"delivered":(delivered), "late":(late), "early":(early), "onTime":(onTime),
+			"latePct":(..Pct(late, delivered)),
+			"band":($select(share >= ..#CALLSHARE:"20 percent or more", share >= 0.1:"10 to 20 percent", 1:"Under 10 percent")),
+			"dueOrders":(dueOrders), "dueValue":(..Money($get(s(id, "dueValue")))), "dueUnits":(+$get(s(id, "dueUnits"))),
+			"items":(list)
+		}
+		do entry.%Set("call", (share >= ..#CALLSHARE) && (dueOrders > 0), "boolean")
+		do result.suppliers.%Push(entry)
+		set tDelivered = tDelivered + delivered, tLate = tLate + late, tEarly = tEarly + early, tOnTime = tOnTime + onTime
+	}
+	set result.delivered = tDelivered, result.late = tLate, result.early = tEarly, result.onTime = tOnTime
+	set result.latePct = ..Pct(tLate, tDelivered)
+	set result.onTimePct = ..Pct(tDelivered - tLate, tDelivered)
+	quit result
+}
+
+/// One field of one supplier from <method>Suppliers</method>, for the supplier cube.
+ClassMethod SupplierFact(supplierId As %String, field As %String) As %String
+{
+	set iter = ..Cached("Suppliers").suppliers.%GetIterator()
+	while iter.%GetNext(.k, .s) {
+		if s.id = supplierId return s.%Get(field)
+	}
+	quit ""
+}
+
+// ------------------------------------------------------------------ tile 2: lots and expiry
+
+/// Lots in stock by days left on the as-of date: {asOf, shipWindowDays, totalLots, totalUnits,
+/// totalValue, bands: {expired, window, shipFirst, later: {lots, units, value}}, windowPct,
+/// expiredPct, expiredLots: [...], shipFirstLots: [...], sensitive: {categories, lots, units, value},
+/// sites: {locationId: {expired..., window..., shipFirst...}}}. "window" = 1 to 21 days left (too
+/// soon to ship), "shipFirst" = 22 to 28 (leaves the window within 7 days), "later" = 29 or more.
+ClassMethod Stock(asOf As %String = "") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
+	set window = ##class(HRCT.AsOf).ShipWindowDays(), shipFirst = window + ..#SHIPFIRSTDAYS
+	do ..Products(.info, .cost)
+	set sensitive = ","_..#SENSITIVE_","
+	set bands = {}, sites = {}
+	for b = "expired", "window", "shipFirst", "later" { do bands.%Set(b, {"lots":0, "units":0, "value":0}) }
+	set (lots, units, value) = 0, sens = {"categories":[], "lots":0, "units":0, "value":0}
+	for i = 1:1:$length(..#SENSITIVE, ",") { do sens.categories.%Push($piece(..#SENSITIVE, ",", i)) }
+	set lists("expiredLots") = [], lists("shipFirstLots") = []
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, productId, siteLocationId, quantity, expirationDate FROM SC_Data.ProductInventory WHERE quantity > 0 ORDER BY expirationDate, uid")
+	while rs.%Next() {
+		set day = ##class(HRCT.Util.SQL).Day(rs.%Get("expirationDate"))
+		if day = "" continue
+		set left = day - today, q = +rs.%Get("quantity"), p = rs.%Get("productId")
+		set v = q * $get(cost(p), 0), site = rs.%Get("siteLocationId")
+		set band = $select(left <= 0:"expired", left <= window:"window", left <= shipFirst:"shipFirst", 1:"later")
+		set node = bands.%Get(band)
+		set node.lots = node.lots + 1, node.units = node.units + q, node.value = node.value + v
+		if site '= "" {
+			if '$isobject(sites.%Get(site)) {
+				set fresh = {}
+				for b = "expired", "window", "shipFirst", "later" { do fresh.%Set(b, {"lots":0, "units":0, "value":0}) }
+				do sites.%Set(site, fresh)
+			}
+			set sn = sites.%Get(site).%Get(band)
+			set sn.lots = sn.lots + 1, sn.units = sn.units + q, sn.value = sn.value + v
+		}
+		set lots = lots + 1, units = units + q, value = value + v
+		set category = $listget($get(info(p)), 3)
+		if (left > window) && (sensitive [ (","_category_",")) {
+			set sens.lots = sens.lots + 1, sens.units = sens.units + q, sens.value = sens.value + v
+		}
+		if (band = "expired") || (band = "shipFirst") {
+			set lot = {"uid":(rs.%Get("uid")), "productId":(p), "name":($listget($get(info(p)), 1)), "category":(category),
+				"units":(q), "value":(..Money(v)), "expirationDate":(rs.%Get("expirationDate")), "daysLeft":(left), "site":(site)}
+			do lists(band_"Lots").%Push(lot)
+		}
+	}
+	for b = "expired", "window", "shipFirst", "later" {
+		set node = bands.%Get(b), node.value = ..Money(node.value)
+	}
+	set iter = sites.%GetIterator()
+	while iter.%GetNext(.site, .siteNode) {
+		for b = "expired", "window", "shipFirst", "later" {
+			set sn = siteNode.%Get(b), sn.value = ..Money(sn.value)
+		}
+	}
+	set sens.value = ..Money(sens.value)
+	set result = {
+		"asOf":(asOf), "shipWindowDays":(window), "shipFirstDays":(..#SHIPFIRSTDAYS),
+		"totalLots":(lots), "totalUnits":(units), "totalValue":(..Money(value)),
+		"bands":(bands),
+		"windowPct":(..Pct(bands.window.units, units)), "expiredPct":(..Pct(bands.expired.units, units)),
+		"expiredLots":(lists("expiredLots")), "shipFirstLots":(lists("shipFirstLots")),
+		"sensitive":(sens), "sites":(sites)
+	}
+	quit result
+}
+
+/// Purchase value of a lot (quantity x unit purchase price), for the lot cube.
+ClassMethod LotValue(productId As %String, quantity As %Numeric) As %Numeric
+{
+	quit ..Money(quantity * ..Lookup("cost", productId))
+}
+
+// ------------------------------------------------------------------ tile 3: store orders
+
+/// Store orders (sales orders) past their committed delivery date on the as-of date: not Closed and
+/// committed before the as-of date. {asOf, orders, value, inTransit: {orders, value}, notShipped:
+/// {orders, value, list}, deliveredNotClosed, etaPassed, oldestCommitted, maxDaysLate, byCarrier:
+/// [{id, name, orders, value}], byCustomer: [{id, name, orders, value}], dueThisWeek: {orders, value}}.
+ClassMethod StoreOrders(asOf As %String = "") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, carrierId, actualTimeOfArrival, estimatedTimeOfArrival FROM SC_Data.SalesShipment")
+	while rs.%Next() {
+		if rs.%Get("uid") = "" continue
+		set arrived = ##class(HRCT.Util.SQL).Day(rs.%Get("actualTimeOfArrival"))
+		set ship(rs.%Get("uid")) = $listbuild(rs.%Get("carrierId"), (arrived '= "") && (arrived <= today), ##class(HRCT.Util.SQL).Day(rs.%Get("estimatedTimeOfArrival")))
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT salesOrderId, salesShipmentId FROM SC_Data.SalesShipmentLine")
+	while rs.%Next() {
+		set o = rs.%Get("salesOrderId"), s = rs.%Get("salesShipmentId")
+		if (o '= "") && (s '= "") set byOrder(o, s) = ""
+	}
+	set (orders, value, transitOrders, transitValue, notShipped, notShippedValue, deliveredNotClosed, etaPassed, maxLate) = 0
+	set (dueOrders, dueValue) = 0, oldest = "", notShippedList = []
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, customerId, committedDeliveryDate, orderValue FROM SC_Data.SalesOrder WHERE orderStatus <> 'Closed'")
+	while rs.%Next() {
+		set committed = ##class(HRCT.Util.SQL).Day(rs.%Get("committedDeliveryDate"))
+		if committed = "" continue
+		set uid = rs.%Get("uid"), amount = +rs.%Get("orderValue"), customer = rs.%Get("customerId")
+		if uid = "" continue
+		if customer = "" set customer = "unknown"
+		if (committed >= today) && (committed <= (today + 7)) {
+			set dueOrders = dueOrders + 1, dueValue = dueValue + amount
+		}
+		if committed >= today continue
+		set orders = orders + 1, value = value + amount
+		if (today - committed) > maxLate set maxLate = today - committed
+		if (oldest = "") || (committed < oldest) set oldest = committed
+		set cust(customer) = $get(cust(customer)) + 1, custValue(customer) = $get(custValue(customer)) + amount
+		if '$data(byOrder(uid)) {
+			set notShipped = notShipped + 1, notShippedValue = notShippedValue + amount
+			do notShippedList.%Push({"orderId":(uid), "customerId":(customer), "customer":(..Lookup("customerName", customer)), "committedDeliveryDate":($zdate(committed, 3)), "value":(..Money(amount))})
+			continue
+		}
+		set s = "", carrier = ""
+		for {
+			set s = $order(byOrder(uid, s))
+			quit:s=""
+			set info = $get(ship(s))
+			if $listget(info, 2) continue
+			set carrier = $listget(info, 1)
+			set eta = $listget(info, 3)
+			if (eta '= "") && (eta < today) set etaPassed = etaPassed + 1
+			quit
+		}
+		if carrier = "" {
+			set deliveredNotClosed = deliveredNotClosed + 1
+			continue
+		}
+		set transitOrders = transitOrders + 1, transitValue = transitValue + amount
+		set car(carrier) = $get(car(carrier)) + 1, carValue(carrier) = $get(carValue(carrier)) + amount
+	}
+	set result = {
+		"asOf":(asOf), "orders":(orders), "value":(..Money(value)),
+		"inTransit":{"orders":(transitOrders), "value":(..Money(transitValue))},
+		"notShipped":{"orders":(notShipped), "value":(..Money(notShippedValue)), "list":(notShippedList)},
+		"deliveredNotClosed":(deliveredNotClosed), "etaPassed":(etaPassed),
+		"oldestCommitted":($select(oldest = "":"", 1:$zdate(oldest, 3))), "maxDaysLate":(maxLate),
+		"dueThisWeek":{"orders":(dueOrders), "value":(..Money(dueValue))},
+		"byCarrier":(..Ranked(.car, .carValue, "carrierName")),
+		"byCustomer":(..Ranked(.cust, .custValue, "customerName"))
+	}
+	quit result
+}
+
+/// [{id, name, orders, value}] sorted by orders (most first), then id.
+ClassMethod Ranked(ByRef counts, ByRef values, map As %String) As %DynamicArray [ Private ]
+{
+	set id = ""
+	for {
+		set id = $order(counts(id), 1, n)
+		quit:id=""
+		set order(-n, id) = ""
+	}
+	set list = [], k = ""
+	for {
+		set k = $order(order(k))
+		quit:k=""
+		set id = ""
+		for {
+			set id = $order(order(k, id))
+			quit:id=""
+			do list.%Push({"id":(id), "name":(..Lookup(map, id)), "orders":(-k), "value":(..Money($get(values(id))))})
+		}
+	}
+	quit list
+}
+
+/// Delivery risk of a store order on the as-of date, for the store-order cube: Closed,
+/// PastCommitted, DueToday, DueThisWeek, Later or NoCommittedDate.
+ClassMethod OrderRisk(status As %String, committed As %String) As %String
+{
+	if $zconvert(status, "U") = "CLOSED" quit "Closed"
+	set day = ##class(HRCT.AsOf).ToHorolog(committed)
+	if day = "" quit "NoCommittedDate"
+	set today = ##class(HRCT.AsOf).Horolog()
+	quit $select(day < today:"PastCommitted", day = today:"DueToday", day <= (today + 7):"DueThisWeek", 1:"Later")
+}
+
+/// Days past the committed date of an open store order, as a band ("" when not late).
+ClassMethod DaysLateBand(status As %String, committed As %String) As %String
+{
+	if ..OrderRisk(status, committed) '= "PastCommitted" quit ""
+	set late = ##class(HRCT.AsOf).Horolog() - ##class(HRCT.AsOf).ToHorolog(committed)
+	quit $select(late <= 2:"1 to 2 days", late <= 5:"3 to 5 days", 1:"6 days or more")
+}
+
+// ------------------------------------------------------------------ tile 4: baskets and plan
+
+/// Revenue by basket (order lines of store orders placed up to the as-of date) and the demand plan
+/// for the next PLANDAYS days compared with the units already booked to ship in those days:
+/// {asOf, planFrom, planTo, revenue, plannedUnits, bookedUnits, plannedValue, bookedValue,
+/// baskets: [{id, name, price, revenue, revenueUnits, planned, booked, plannedValue, bookedValue,
+/// coveragePct, above, atRisk}]}.
+ClassMethod Baskets(asOf As %String = "") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
+	set from = today + 1, to = today + ..#PLANDAYS
+	do ..Products(.info, .cost, .price)
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, orderPlacedDate, requestedShipDate FROM SC_Data.SalesOrder")
+	while rs.%Next() {
+		set order(rs.%Get("uid")) = $listbuild(##class(HRCT.Util.SQL).Day(rs.%Get("orderPlacedDate")), ##class(HRCT.Util.SQL).Day(rs.%Get("requestedShipDate")))
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT salesOrderId, productId, quantity, ""value"" AS amount FROM SC_Data.SalesOrderLine")
+	while rs.%Next() {
+		set o = rs.%Get("salesOrderId"), p = rs.%Get("productId")
+		if (o = "") || (p = "") || '$data(order(o), dates) continue
+		set placed = $listget(dates, 1), shipDay = $listget(dates, 2)
+		if (placed '= "") && (placed <= today) {
+			set revenue(p) = $get(revenue(p)) + rs.%Get("amount"), revenueUnits(p) = $get(revenueUnits(p)) + rs.%Get("quantity")
+		}
+		if (shipDay '= "") && (shipDay >= from) && (shipDay <= to) set booked(p) = $get(booked(p)) + rs.%Get("quantity")
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT productId, startDate, timeFrameDays, quantity FROM SC_Data.DemandPlan")
+	while rs.%Next() {
+		set p = rs.%Get("productId"), start = ##class(HRCT.Util.SQL).Day(rs.%Get("startDate")), length = +rs.%Get("timeFrameDays")
+		if (p = "") || (start = "") || (length < 1) continue
+		set end = start + length - 1
+		set first = $select(start > from:start, 1:from), last = $select(end < to:end, 1:to)
+		if last < first continue
+		set planned(p) = $get(planned(p)) + ((rs.%Get("quantity") * (last - first + 1)) / length)
+	}
+	set result = {"asOf":(asOf), "planFrom":($zdate(from, 3)), "planTo":($zdate(to, 3)), "baskets":[]}
+	set (tRevenue, tPlanned, tBooked, tPlannedValue, tBookedValue) = 0
+	set p = ""
+	for {
+		set p = $order(info(p), 1, row)
+		quit:p=""
+		if $zconvert($listget(row, 2), "U") '= "PRODUCT" continue
+		set unitPrice = $get(price(p), 0), plan = $get(planned(p), 0), book = +$get(booked(p))
+		set above = (book > (plan + 0.000001))
+		set entry = {
+			"id":(p), "name":($listget(row, 1)), "price":(..Money(unitPrice)),
+			"revenue":(..Money($get(revenue(p)))), "revenueUnits":(+$get(revenueUnits(p))),
+			"planned":(+$normalize(plan, 2)), "booked":(book),
+			"plannedValue":(..Money(plan * unitPrice)), "bookedValue":(..Money(book * unitPrice)),
+			"coveragePct":(..Pct(book, plan)),
+			"atRisk":($select(above:..Money((book - plan) * unitPrice), 1:0))
+		}
+		do entry.%Set("above", above, "boolean")
+		do result.baskets.%Push(entry)
+		set tRevenue = tRevenue + $get(revenue(p)), tPlanned = tPlanned + plan, tBooked = tBooked + book
+		set tPlannedValue = tPlannedValue + (plan * unitPrice), tBookedValue = tBookedValue + (book * unitPrice)
+	}
+	set result.revenue = ..Money(tRevenue), result.plannedUnits = +$normalize(tPlanned, 2), result.bookedUnits = tBooked
+	set result.plannedValue = ..Money(tPlannedValue), result.bookedValue = ..Money(tBookedValue)
+	set result.coveragePct = ..Pct(tBooked, tPlanned)
+	quit result
+}
+
+/// One field of one product from <method>Baskets</method> (0 or "" for parts), for the basket cube.
+ClassMethod BasketFact(productId As %String, field As %String) As %String
+{
+	set iter = ..Cached("Baskets").baskets.%GetIterator()
+	while iter.%GetNext(.k, .b) {
+		if b.id = productId return b.%Get(field)
+	}
+	quit $select((field = "above") || (field = "atRisk") || (field = "revenue") || (field = "planned") || (field = "booked") || (field = "plannedValue") || (field = "bookedValue"):0, 1:"")
+}
+
+/// Plan status of a product for the basket cube.
+ClassMethod PlanStatus(productId As %String) As %String
+{
+	set iter = ..Cached("Baskets").baskets.%GetIterator()
+	while iter.%GetNext(.k, .b) {
+		if b.id '= productId continue
+		if b.above return "Orders above plan"
+		return $select(+b.planned = 0:"No plan", 1:"Within plan")
+	}
+	quit "Part"
+}
+
+// ------------------------------------------------------------------ the distribution center
+
+/// Site view for the action cube: one entry per location; warehouses carry the stock bands of their
+/// lots and the store orders past their committed date (all store orders ship from the distribution
+/// center in this dataset). {asOf, sites: [{id, name, type, warehouse, expiredLots, expiredUnits,
+/// expiredValue, windowLots, windowUnits, windowValue, shipFirstLots, shipFirstUnits, clearValue,
+/// lateOrders, lateValue, clear, chase}]}.
+ClassMethod Sites(asOf As %String = "") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf)
+	set stock = ..Cached("Stock", asOf), orders = ..Cached("StoreOrders", asOf)
+	set result = {"asOf":(asOf), "sites":[]}, zero = {"lots":0, "units":0, "value":0}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name, ""type"" AS ltype FROM SC_Data.Location ORDER BY uid")
+	while rs.%Next() {
+		set id = rs.%Get("uid"), warehouse = ($zconvert(rs.%Get("ltype"), "U") = "WAREHOUSE")
+		set node = stock.sites.%Get(id)
+		set entry = {"id":(id), "name":(rs.%Get("name")), "type":(rs.%Get("ltype"))}
+		for b = "expired", "window", "shipFirst" {
+			set n = zero
+			if $isobject(node) set n = node.%Get(b)
+			do entry.%Set(b_"Lots", +n.lots), entry.%Set(b_"Units", +n.units), entry.%Set(b_"Value", ..Money(n.value))
+		}
+		set entry.clearValue = ..Money(entry.expiredValue + entry.windowValue)
+		set entry.lateOrders = $select(warehouse:orders.orders, 1:0)
+		set entry.lateValue = $select(warehouse:orders.value, 1:0)
+		do entry.%Set("warehouse", warehouse, "boolean")
+		do entry.%Set("clear", warehouse && ((entry.expiredUnits > 0) || (entry.windowUnits > 0)), "boolean")
+		do entry.%Set("chase", warehouse && (entry.lateOrders > 0), "boolean")
+		do result.sites.%Push(entry)
+	}
+	quit result
+}
+
+/// One field of one location from <method>Sites</method>, for the site cube.
+ClassMethod SiteFact(locationId As %String, field As %String) As %String
+{
+	set iter = ..Cached("Sites").sites.%GetIterator()
+	while iter.%GetNext(.k, .s) {
+		if s.id = locationId return s.%Get(field)
+	}
+	quit ""
+}
+
+// ------------------------------------------------------------------ next lot (contest task 2)
+
+/// The in-stock lot of <var>item</var> at <var>site</var> that expires next among the lots with
+/// more than the ship window left (FEFO): {item, name, site, asOf, shipWindowDays, lot: {uid,
+/// quantity, expirationDate, daysLeft} or null, skipped: {expired, tooSoon}}.
+ClassMethod NextLot(item As %String, asOf As %String = "", site As %String = "LOC-WARE-001") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3), window = ##class(HRCT.AsOf).ShipWindowDays()
+	set result = {"item":(item), "name":(..Lookup("productName", item)), "site":(site), "asOf":(asOf), "shipWindowDays":(window), "lot":null}
+	set (expired, tooSoon) = 0
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, quantity, expirationDate FROM SC_Data.ProductInventory WHERE productId = ? AND siteLocationId = ? AND quantity > 0 ORDER BY expirationDate, uid", item, site)
+	while rs.%Next() {
+		set day = ##class(HRCT.Util.SQL).Day(rs.%Get("expirationDate"))
+		if day = "" continue
+		set left = day - today
+		if left <= 0 {
+			set expired = expired + 1
+			continue
+		}
+		if left <= window {
+			set tooSoon = tooSoon + 1
+			continue
+		}
+		if $isobject(result.lot) continue
+		set result.lot = {"uid":(rs.%Get("uid")), "quantity":(+rs.%Get("quantity")), "expirationDate":(rs.%Get("expirationDate")), "daysLeft":(left)}
+	}
+	set result.skipped = {"expired":(expired), "tooSoon":(tooSoon)}
+	quit result
+}
+
+}

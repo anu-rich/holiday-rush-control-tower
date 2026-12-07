@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="Cache" version="25">
+  <Document name="holiday-rush-control-tower.ZPM">
+    <Module>
+      <Name>holiday-rush-control-tower</Name>
+      <Version>0.1.0</Version>
+      <Description>One-page control tower for InterSystems Supply Chain Orchestrator: five tiles and a ranked daily action list with the money at stake, where every line is an SCO issue raised by a Business KPI or a weather event. Uses SCO cubes, Business KPIs, Issue Management, a custom object fed by a production service, an IRIS BI dashboard and Embedded Python, on the CrunchCo contest dataset.</Description>
+      <Keywords>supply chain orchestrator,sco,control tower,kpi,issue management,iris bi,embedded python,rest</Keywords>
+      <Author>
+        <Notes>Written by AI coding agents (Claude, Anthropic) at the request of anu-rich</Notes>
+        <License>MIT</License>
+      </Author>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="HRCT.PKG"/>
+      <UnitTest Name="/tests" Package="HRCT.Test" Phase="test"/>
+      <Invoke Class="HRCT.Setup" Method="Activate" Phase="Activate" When="After">
+        <Arg>${root}</Arg>
+      </Invoke>
+    </Module>
+  </Document>
+</Export>

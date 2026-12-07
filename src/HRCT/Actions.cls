@@ -1,0 +1,492 @@
+Include %occInclude
+
+/// Sam's ranked "today" list. Every line is one SCO issue:
+/// <ul>
+/// <li>four issue KPIs (kpi/*.json) on small cubes whose facts are the subjects of an action: the
+/// distribution center (stock to clear, store orders to chase), suppliers to call, and baskets whose
+/// orders exceed the demand plan. SCO's per-minute task raises one issue per subject and closes it
+/// when the subject no longer qualifies;</li>
+/// <li>one external-event issue for damp weather, raised by <class>HRCT.Weather.Forecast</class>.</li>
+/// </ul>
+/// Lines are ranked by the money at risk. Closing a line closes its SCO issue with the note as the
+/// closing comment and records it in <class>HRCT.Data.Ack</class>; the action cubes read that record,
+/// so the line is not raised again for the same day.
+/// <p>SCO 1.7.3 raises an issue KPI's issue only once per record: after that issue is closed (by hand
+/// or as no longer valid), the record never gets a new one, even when it meets the condition again.
+/// <method>EnsureIssues</method> fills that gap with follow-up issues of the same shape (trigger type
+/// KPI), which SCO's task then keeps open or closes like its own; a line whose issue was closed by
+/// hand in SCO itself counts as handled, with SCO's resolution note.</p>
+Class HRCT.Actions
+{
+
+/// Issue KPI : cube of its subjects : SC_Data table of the subjects.
+Parameter KPIS = "HRCTStockToClear:HRCTSiteRisk:Location,HRCTSuppliersToCall:HRCTSupplierRisk:Supplier,HRCTOrdersToChase:HRCTSiteRisk:Location,HRCTBasketsAbovePlan:HRCTBasketPlan:Product";
+
+/// Trigger of the external-event issue for damp weather.
+Parameter HUMIDITY = "HRCTHumidity48h";
+
+/// The issue KPI names as a $LIST.
+ClassMethod KpiList() As %List
+{
+	set list = ""
+	for i = 1:1:$length(..#KPIS, ",") { set list = list_$listbuild($piece($piece(..#KPIS, ",", i), ":", 1)) }
+	quit list
+}
+
+/// Cube (part 2) or SC_Data table (part 3) of an issue KPI's subjects.
+ClassMethod Part(kpi As %String, part As %Integer) As %String [ Private ]
+{
+	for i = 1:1:$length(..#KPIS, ",") {
+		set item = $piece(..#KPIS, ",", i)
+		if $piece(item, ":", 1) = kpi return $piece(item, ":", part)
+	}
+	quit ""
+}
+
+/// Is this trigger one of this application's (an issue KPI or the damp-weather event)?
+ClassMethod IsOurs(trigger As %String) As %Boolean
+{
+	quit (trigger = ..#HUMIDITY) || ($listfind(..KpiList(), trigger) > 0)
+}
+
+/// State of a subject for an issue KPI's cube: Open (raise an issue), Handled (closed with a note
+/// for the as-of date) or None (nothing to do).
+ClassMethod State(kpi As %String, objectId As %String) As %String
+{
+	set asOf = ##class(HRCT.AsOf).Date()
+	if '..Qualifies(kpi, objectId, asOf) quit "None"
+	if ##class(HRCT.Data.Ack).Handled(kpi, objectId, asOf) quit "Handled"
+	quit "Open"
+}
+
+/// Does the subject need the action on the as-of date?
+ClassMethod Qualifies(kpi As %String, objectId As %String, asOf As %String = "") As %Boolean
+{
+	if objectId = "" quit 0
+	if kpi = "HRCTSuppliersToCall" quit +##class(HRCT.Metrics).SupplierFact(objectId, "call")
+	if kpi = "HRCTStockToClear" quit +##class(HRCT.Metrics).SiteFact(objectId, "clear")
+	if kpi = "HRCTOrdersToChase" quit +##class(HRCT.Metrics).SiteFact(objectId, "chase")
+	if kpi = "HRCTBasketsAbovePlan" quit +##class(HRCT.Metrics).BasketFact(objectId, "above")
+	quit 0
+}
+
+/// The ranked list: {asOf, generatedAt, totalAtRisk, lines: [...], handled: [...]}. Each line has
+/// rank, kpi, objectType, objectId, title, text, money, moneyLabel, units, how, and issue
+/// {uid, severity, status} (null while SCO has not raised it yet).
+ClassMethod Today(asOf As %String = "") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf)
+	do ##class(HRCT.Metrics).Forget()
+	set candidates = ..Candidates(asOf)
+	do ..OpenIssues(.issues)
+	do ..EnsureIssues(candidates, asOf, .issues)
+	set seq = 0, iter = candidates.%GetIterator()
+	while iter.%GetNext(.k, .line) {
+		set seq = seq + 1
+		if $isobject(line.handled) {
+			set handled(seq) = line
+			continue
+		}
+		if $data(issues(line.kpi, line.objectId), info) {
+			set line.issue = {"uid":($listget(info, 1)), "severity":(+$listget(info, 2)), "status":($listget(info, 3))}
+		} else {
+			set line.issue = ""
+		}
+		set ranked(-line.money, seq) = line
+	}
+	set result = {"asOf":(asOf), "generatedAt":($zdatetime($horolog, 3)), "lines":[], "handled":[]}
+	set (rank, total) = 0, m = ""
+	for {
+		set m = $order(ranked(m))
+		quit:m=""
+		set seq = ""
+		for {
+			set seq = $order(ranked(m, seq), 1, line)
+			quit:seq=""
+			set rank = rank + 1, line.rank = rank, total = total + line.money
+			if line.issue = "" do line.%Set("issue", "", "null")
+			do result.lines.%Push(line)
+		}
+	}
+	set seq = ""
+	for {
+		set seq = $order(handled(seq), 1, line)
+		quit:seq=""
+		do result.handled.%Push(line)
+	}
+	set result.totalAtRisk = ##class(HRCT.Metrics).Money(total)
+	quit result
+}
+
+/// Every action that qualifies on the as-of date, with its text and money, handled or not.
+ClassMethod Candidates(asOf As %String) As %DynamicArray
+{
+	set list = []
+	set stock = ##class(HRCT.Metrics).Cached("Stock", asOf), orders = ##class(HRCT.Metrics).Cached("StoreOrders", asOf)
+	set iter = ##class(HRCT.Metrics).Cached("Sites", asOf).sites.%GetIterator()
+	while iter.%GetNext(.k, .site) {
+		if site.clear do list.%Push(..Mark(..StockLine(site, stock), asOf))
+		if site.chase do list.%Push(..Mark(..OrdersLine(site, orders), asOf))
+	}
+	set data = ##class(HRCT.Metrics).Cached("Suppliers", asOf), iter = data.suppliers.%GetIterator()
+	while iter.%GetNext(.k, .supplier) {
+		if supplier.call do list.%Push(..Mark(..SupplierLine(supplier, data), asOf))
+	}
+	set data = ##class(HRCT.Metrics).Cached("Baskets", asOf), iter = data.baskets.%GetIterator()
+	while iter.%GetNext(.k, .basket) {
+		if basket.above do list.%Push(..Mark(..PlanLine(basket, data), asOf))
+	}
+	set weather = ""
+	try { set weather = ##class(HRCT.Weather.Forecast).Summary() } catch {}
+	if $isobject(weather) && weather.alert {
+		set line = ..HumidityLine(weather, stock)
+		set info = ##class(HRCT.Data.Ack).Info(..#HUMIDITY, line.objectId, weather.eventKey)
+		set line.handled = info
+		do list.%Push(line)
+	}
+	quit list
+}
+
+/// Attach the "handled" note when the line was closed for the as-of date.
+ClassMethod Mark(line As %DynamicObject, asOf As %String) As %DynamicObject [ Private ]
+{
+	set line.handled = ##class(HRCT.Data.Ack).Info(line.kpi, line.objectId, asOf)
+	quit line
+}
+
+/// Open SCO issues of this application's triggers: issues(trigger, subject uid) = $lb(uid, severity, status).
+ClassMethod OpenIssues(Output issues)
+{
+	kill issues
+	set in = "", list = ..KpiList()_$listbuild(..#HUMIDITY), ptr = 0
+	while $listnext(list, ptr, kpi) { set in = in_$select(in = "":"", 1:",")_"'"_kpi_"'" }
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, triggerObjectId, impactedObjectId, severity, status FROM SC_Data.Issue WHERE triggerObjectId IN ("_in_")")
+	while rs.%Next() {
+		if $zconvert(rs.%Get("status"), "L") = "closed" continue
+		set trigger = rs.%Get("triggerObjectId"), subject = rs.%Get("impactedObjectId")
+		if (trigger = "") || (subject = "") || $data(issues(trigger, subject)) continue
+		set issues(trigger, subject) = $listbuild(rs.%Get("uid"), rs.%Get("severity"), rs.%Get("status"))
+	}
+}
+
+/// Give every open line an open SCO issue (see the class description). <var>issues</var> is the
+/// result of <method>OpenIssues</method> and is reloaded when something changed.
+ClassMethod EnsureIssues(candidates As %DynamicArray, asOf As %String, ByRef issues)
+{
+	set changed = 0, asked = ""
+	set iter = candidates.%GetIterator()
+	while iter.%GetNext(.k, .line) {
+		if $isobject(line.handled) || $data(issues(line.kpi, line.objectId)) continue
+		try {
+			if line.kpi = ..#HUMIDITY {
+				if ..EnsureHumidityIssue(line) set changed = 1
+			} else {
+				set closed = ..ClosedByHand(line.kpi, line.objectId, .note)
+				if closed '= "" {
+					do ##class(HRCT.Data.Ack).Record(line.kpi, line.objectId, asOf, $select(note '= "":note, 1:"Closed in SCO"), closed, "SCO")
+					set line.handled = ##class(HRCT.Data.Ack).Info(line.kpi, line.objectId, asOf)
+					do ..RefreshSubject(line.kpi, line.objectId)
+				} else {
+					set found = 0
+					if '$listfind(asked, line.kpi) {
+						set asked = asked_$listbuild(line.kpi)
+						do ..RaiseIssues(0, line.kpi)
+						kill issues
+						do ..OpenIssues(.issues)
+						set found = $data(issues(line.kpi, line.objectId))
+					}
+					if 'found {
+						set sc = ..FollowUp(line, asOf)
+						set changed = 1
+					}
+				}
+			}
+		} catch {
+		}
+	}
+	if changed {
+		kill issues
+		do ..OpenIssues(.issues)
+	}
+}
+
+/// The damp-weather issue of the current forecast event: created by the forecast service, opened
+/// again if a drier forecast closed it earlier the same day, handled if someone closed it in SCO.
+ClassMethod EnsureHumidityIssue(line As %DynamicObject) As %Boolean [ Private ]
+{
+	set uid = "HRCT-HUMID-"_line.facts.eventKey
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT status, resolutionType, resolutionNote FROM SC_Data.Issue WHERE uid = ?", uid)
+	if 'rs.%Next() {
+		do ##class(HRCT.Weather.Forecast).SyncIssue()
+		quit 1
+	}
+	if $zconvert(rs.%Get("status"), "L") '= "closed" quit 0
+	if ($zconvert(rs.%Get("resolutionType"), "L") = "manual") && '##class(HRCT.Data.Ack).Recorded(uid) {
+		set note = rs.%Get("resolutionNote")
+		do ##class(HRCT.Data.Ack).Record(line.kpi, line.objectId, line.facts.eventKey, $select(note '= "":note, 1:"Closed in SCO"), uid, "SCO")
+		set line.handled = ##class(HRCT.Data.Ack).Info(line.kpi, line.objectId, line.facts.eventKey)
+		quit 0
+	}
+	quit $$$ISOK(..Reopen(uid))
+}
+
+/// uid of the newest issue of this KPI and subject that was closed by hand in SCO without going
+/// through this application, or "". <var>note</var> returns its resolution note.
+ClassMethod ClosedByHand(kpi As %String, objectId As %String, Output note As %String) As %String
+{
+	set note = ""
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, status, resolutionType, resolutionNote FROM SC_Data.Issue WHERE triggerObjectId = ? AND impactedObjectId = ? ORDER BY %ID DESC", kpi, objectId)
+	while rs.%Next() {
+		if $zconvert(rs.%Get("status"), "L") '= "closed" continue
+		if $zconvert(rs.%Get("resolutionType"), "L") '= "manual" continue
+		if ##class(HRCT.Data.Ack).Recorded(rs.%Get("uid")) continue
+		set note = rs.%Get("resolutionNote")
+		return rs.%Get("uid")
+	}
+	quit ""
+}
+
+/// Raise the follow-up issue of a line for the as-of date (uid HRCT-kpi-subject-date) through SCO's
+/// Data API, with the fields SCO's own issue task uses; open it again when an as-of change closed it.
+ClassMethod FollowUp(line As %DynamicObject, asOf As %String) As %Status
+{
+	set uid = "HRCT-"_line.kpi_"-"_line.objectId_"-"_asOf
+	set status = ##class(HRCT.Util.SQL).Value("", "SELECT status FROM SC_Data.Issue WHERE uid = ?", uid)
+	if status '= "" {
+		if $zconvert(status, "L") '= "closed" quit $$$OK
+		quit ..Reopen(uid)
+	}
+	set def = ..Definition(line.kpi)
+	set body = {
+		"uid":(uid), "description":($extract(def.description, 1, 128)), "triggerType":"KPI",
+		"triggerObjectId":(line.kpi), "impactedObjectType":(def.baseObject), "impactedObjectId":(line.objectId),
+		"severity":(+def.defaultIssueSeverity), "status":"open"
+	}
+	set code = ##class(HRCT.Util.SCORest).Call("POST", ##class(HRCT.Util.SCORest).Prefix()_"/scdata/v1/issues", body.%ToJSON(), .response, .error)
+	if (code = 200) || (code = 201) quit $$$OK
+	quit $$$ERROR($$$GeneralError, "Follow-up issue "_uid_": HTTP "_code_" "_error_" "_$extract(response, 1, 300))
+}
+
+/// Open a closed issue again through SCO's Data API (and clear its old resolution type when SCO
+/// accepts that).
+ClassMethod Reopen(uid As %String) As %Status
+{
+	set path = ##class(HRCT.Util.SCORest).Prefix()_"/scdata/v1/issues/"_uid
+	set code = ##class(HRCT.Util.SCORest).Call("PATCH", path, {"status":"open", "resolutionType":""}.%ToJSON(), .response, .error)
+	if (code = 200) || (code = 204) quit $$$OK
+	set code = ##class(HRCT.Util.SCORest).Call("PATCH", path, {"status":"open"}.%ToJSON(), .response, .error)
+	if (code = 200) || (code = 204) quit $$$OK
+	quit $$$ERROR($$$GeneralError, "Reopening issue "_uid_": HTTP "_code_" "_error_" "_$extract(response, 1, 300))
+}
+
+/// The KPI definition (kpi/name.json) as a dynamic object.
+ClassMethod Definition(kpi As %String) As %DynamicObject
+{
+	set def = {}
+	try {
+		set stream = ##class(%Stream.FileCharacter).%New()
+		set stream.TranslateTable = "UTF8"
+		$$$ThrowOnError(stream.LinkToFile(##class(HRCT.Setup).Home()_"kpi/"_kpi_".json"))
+		set def = {}.%FromJSON(stream)
+	} catch {
+	}
+	quit def
+}
+
+/// Ask SCO to update the issues of every issue KPI (or of one), as its per-minute task does.
+ClassMethod RaiseIssues(verbose As %Boolean = 0, only As %String = "") As %Status
+{
+	set sc = $$$OK, list = $select(only '= "":$listbuild(only), 1:..KpiList()), ptr = 0
+	set path = ##class(HRCT.Util.SCORest).Prefix()_"/scbi/v1/kpiissues"
+	while $listnext(list, ptr, kpi) {
+		set code = ##class(HRCT.Util.SCORest).Call("POST", path, {"kpi":(kpi)}.%ToJSON(), .response, .error)
+		if verbose write "  issues for ", kpi, ": HTTP ", code, " ", $extract(response, 1, 200), !
+		if (code '= 200) && (code '= 201) {
+			set sc = $$$ADDSC(sc, $$$ERROR($$$GeneralError, kpi_": HTTP "_code_" "_error_" "_$extract(response, 1, 300)))
+		}
+	}
+	quit sc
+}
+
+/// Close a line: close its SCO issue with the note as the comment, record the note and update the
+/// subject's fact in the action cube. Returns {status, message, ...} with an HTTP-like status.
+ClassMethod Close(uid As %String, note As %String, user As %String = "") As %DynamicObject
+{
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT triggerObjectId, impactedObjectId, status FROM SC_Data.Issue WHERE uid = ?", uid)
+	if 'rs.%Next() quit {"status":404, "message":("No SCO issue with uid "_uid)}
+	set kpi = rs.%Get("triggerObjectId"), objectId = rs.%Get("impactedObjectId"), status = rs.%Get("status")
+	if '..IsOurs(kpi) quit {"status":400, "message":("Issue "_uid_" was not raised by this application")}
+	if $zconvert(status, "L") = "closed" quit {"status":409, "message":("Issue "_uid_" is already closed")}
+	set path = ##class(HRCT.Util.SCORest).Prefix()_"/scbi/v1/closeissue/"_uid
+	set code = ##class(HRCT.Util.SCORest).Call("POST", path, {"comment":(note)}.%ToJSON(), .response, .error)
+	if code '= 200 quit {"status":502, "message":("SCO did not close the issue: HTTP "_code_" "_error_" "_$extract(response, 1, 300))}
+	// read the issue back: only a stored "closed" status counts
+	set after = ##class(HRCT.Util.SQL).Value("", "SELECT status FROM SC_Data.Issue WHERE uid = ?", uid)
+	if $zconvert(after, "L") '= "closed" quit {"status":502, "message":("SCO answered "_code_" but issue "_uid_" is still "_after)}
+	if kpi = ..#HUMIDITY {
+		set day = ##class(HRCT.Weather.Forecast).EventKeyOf(uid)
+	} else {
+		set day = ##class(HRCT.AsOf).Date()
+	}
+	set sc = ##class(HRCT.Data.Ack).Record(kpi, objectId, day, note, uid, user)
+	if $$$ISERR(sc) quit {"status":500, "message":("Issue closed in SCO, but the note was not stored: "_$system.Status.GetErrorText(sc))}
+	do ..RefreshSubject(kpi, objectId)
+	quit {"status":200, "uid":(uid), "kpi":(kpi), "objectId":(objectId), "day":(day), "note":(note), "sco":(response)}
+}
+
+/// Update one subject's fact in its action cube (after a close), so SCO sees the new state.
+ClassMethod RefreshSubject(kpi As %String, objectId As %String)
+{
+	do ##class(HRCT.Metrics).Forget()
+	set cube = ..Part(kpi, 2), table = ..Part(kpi, 3)
+	if (cube = "") || (table = "") quit
+	try {
+		set id = ##class(HRCT.Util.SQL).Value("", "SELECT %ID FROM SC_Data."_table_" WHERE uid = ?", objectId)
+		set sc = $$$ERROR($$$GeneralError, "no fact")
+		if id '= "" {
+			try { set sc = ##class(%DeepSee.Utils).%ProcessFact(cube, id) } catch ex { set sc = ex.AsStatus() }
+		}
+		if $$$ISERR(sc) set sc = ##class(%DeepSee.Utils).%BuildCube(cube, 0, 0)
+		do ##class(%DeepSee.Utils).%KillCache(cube)
+	} catch {
+	}
+}
+
+// ------------------------------------------------------------------ line texts
+
+ClassMethod StockLine(site As %DynamicObject, stock As %DynamicObject) As %DynamicObject [ Private ]
+{
+	set text = ""
+	if site.expiredLots {
+		set text = ..N(site.expiredLots)_" "_..Plural(site.expiredLots, "lot")_" ("_..N(site.expiredUnits)_" units) have expired: pull them from the pick faces. "
+	}
+	if site.windowLots {
+		set share = $select(stock.totalUnits:(site.windowUnits * 100) / stock.totalUnits, 1:0)
+		set text = text_..N(site.windowLots)_" "_..Plural(site.windowLots, "lot")_" ("_..N(site.windowUnits)_" units, "_$fnumber(share, ",", 1)_" percent of stock) expire within "_stock.shipWindowDays_" days and can no longer ship to stores. "
+	}
+	if stock.shipFirstLots.%Size() {
+		set names = "", iter = stock.shipFirstLots.%GetIterator()
+		while iter.%GetNext(.k, .lot) {
+			set names = names_$select(names = "":"", 1:", ")_lot.name_" "_..N(lot.units)
+		}
+		set text = text_"Ship these "_stock.shipFirstLots.%Size()_" lots first; they leave the window within "_stock.shipFirstDays_" days: "_names_"."
+	}
+	set title = $select(site.expiredLots:"Pull "_..N(site.expiredLots)_" expired "_..Plural(site.expiredLots, "lot")_"; ", 1:"")_..N(site.windowLots)_" "_..Plural(site.windowLots, "lot")_" can no longer ship to stores"
+	quit {
+		"kpi":"HRCTStockToClear", "kind":"stock", "objectType":"Location", "objectId":(site.id),
+		"title":(title), "text":($zstrip(text, ">W")),
+		"money":(site.clearValue), "moneyLabel":"purchase value of expired lots and lots too close to expiry",
+		"units":(site.expiredUnits + site.windowUnits), "how":"how.html#stock",
+		"facts":{"expiredLots":(site.expiredLots), "expiredUnits":(site.expiredUnits), "expiredValue":(site.expiredValue),
+			"windowLots":(site.windowLots), "windowUnits":(site.windowUnits), "windowValue":(site.windowValue),
+			"windowPct":(stock.windowPct), "shipFirstLots":(stock.shipFirstLots)}
+	}
+}
+
+ClassMethod OrdersLine(site As %DynamicObject, orders As %DynamicObject) As %DynamicObject [ Private ]
+{
+	set carriers = "", iter = orders.byCarrier.%GetIterator()
+	while iter.%GetNext(.k, .c) { set carriers = carriers_$select(carriers = "":"", 1:", ")_c.name_" "_c.orders }
+	set text = ""
+	if orders.inTransit.orders {
+		set text = ..N(orders.inTransit.orders)_" are with carriers ("_carriers_")"
+		if orders.etaPassed set text = text_", "_..N(orders.etaPassed)_" of them already past the carrier's ETA"
+		set text = text_". "
+	}
+	if orders.notShipped.orders {
+		set text = text_..N(orders.notShipped.orders)_" "_$select(orders.notShipped.orders = 1:"has", 1:"have")_" not shipped yet: ship today. "
+	}
+	if orders.oldestCommitted '= "" set text = text_"The oldest was due "_..Short(orders.oldestCommitted)_"."
+	quit {
+		"kpi":"HRCTOrdersToChase", "kind":"orders", "objectType":"Location", "objectId":(site.id),
+		"title":("Chase "_..N(orders.orders)_" store "_..Plural(orders.orders, "order")_" past the committed delivery date"),
+		"text":($zstrip(text, ">W")),
+		"money":(orders.value), "moneyLabel":"value of the late store orders",
+		"units":(orders.orders), "how":"how.html#orders",
+		"facts":{"orders":(orders.orders), "inTransit":(orders.inTransit), "notShipped":(orders.notShipped),
+			"byCarrier":(orders.byCarrier), "etaPassed":(orders.etaPassed), "oldestCommitted":(orders.oldestCommitted)}
+	}
+}
+
+ClassMethod SupplierLine(supplier As %DynamicObject, data As %DynamicObject) As %DynamicObject [ Private ]
+{
+	set items = "", n = 0, iter = supplier.items.%GetIterator()
+	while iter.%GetNext(.k, .item) {
+		set n = n + 1
+		quit:n>2
+		set items = items_$select(items = "":"", 1:" and ")_..N(item.units)_" "_item.name
+	}
+	set period = ..Range(data.dueFrom, data.dueTo)
+	set share = $select(supplier.delivered:(supplier.late * 100) / supplier.delivered, 1:0)
+	set text = ..N(supplier.late)_" of "_..N(supplier.delivered)_" deliveries arrived more than "_data.lateHours_" h after the requested time ("_$fnumber(share, ",", 1)_" percent). "
+	set text = text_..N(supplier.dueOrders)_" open purchase "_..Plural(supplier.dueOrders, "order")_" "_$select(supplier.dueOrders = 1:"is", 1:"are")_" due "_period
+	if items '= "" set text = text_", including "_items
+	set text = text_"."
+	quit {
+		"kpi":"HRCTSuppliersToCall", "kind":"supplier", "objectType":"Supplier", "objectId":(supplier.id),
+		"title":("Call "_supplier.name), "text":(text),
+		"money":(supplier.dueValue), "moneyLabel":("open purchase orders due "_period),
+		"units":(supplier.dueUnits), "how":"how.html#suppliers",
+		"facts":{"delivered":(supplier.delivered), "late":(supplier.late), "latePct":(supplier.latePct),
+			"dueOrders":(supplier.dueOrders), "dueValue":(supplier.dueValue), "dueUnits":(supplier.dueUnits),
+			"dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "items":(supplier.items)}
+	}
+}
+
+ClassMethod PlanLine(basket As %DynamicObject, data As %DynamicObject) As %DynamicObject [ Private ]
+{
+	set period = ..Range(data.planFrom, data.planTo)
+	set text = ..N(basket.booked)_" units are already booked to ship "_period_", but the demand plan has "_$fnumber(basket.planned, ",", 0)_". "
+	set text = text_"Tell the planner: parts bought to plan will run short."
+	quit {
+		"kpi":"HRCTBasketsAbovePlan", "kind":"plan", "objectType":"Product", "objectId":(basket.id),
+		"title":("Raise the demand plan for "_basket.name), "text":(text),
+		"money":(basket.atRisk), "moneyLabel":"booked above plan, at the basket price",
+		"units":(basket.booked - basket.planned), "how":"how.html#plan",
+		"facts":{"booked":(basket.booked), "planned":(basket.planned), "price":(basket.price), "planFrom":(data.planFrom), "planTo":(data.planTo)}
+	}
+}
+
+ClassMethod HumidityLine(weather As %DynamicObject, stock As %DynamicObject) As %DynamicObject [ Private ]
+{
+	set text = "Relative humidity of "_weather.threshold_" percent or more is forecast for "_weather.humidHours_" of the next "_weather.windowHours_" hours"
+	set text = text_" (peak "_weather.maxRH_" percent"_$select(weather.firstHumidLocal '= "":", from "_weather.firstHumidLocal, 1:"")_"). "
+	set text = text_..N(stock.sensitive.units)_" units of cookies, candy and snacks that can still ship are exposed; move them away from the dock doors. "
+	set text = text_"Source: "_weather.sourceLabel_$select(weather.fetchedLabel '= "":", "_weather.fetchedLabel, 1:"")_"."
+	quit {
+		"kpi":(..#HUMIDITY), "kind":"humidity", "objectType":"Location", "objectId":(weather.locationId),
+		"title":("Damp air for "_weather.humidHours_" h: move soft goods away from the dock doors"), "text":(text),
+		"money":(stock.sensitive.value), "moneyLabel":"purchase value of shippable soft goods in the building",
+		"units":(stock.sensitive.units), "how":"how.html#humidity",
+		"facts":{"humidHours":(weather.humidHours), "maxRH":(weather.maxRH), "source":(weather.source), "eventKey":(weather.eventKey)}
+	}
+}
+
+/// Number with thousands separators.
+ClassMethod N(value As %Numeric) As %String [ CodeMode = expression ]
+{
+$fnumber(+value, ",")
+}
+
+ClassMethod Plural(count As %Numeric, word As %String) As %String [ CodeMode = expression ]
+{
+$select(+count = 1:word, 1:word_"s")
+}
+
+/// "Dec 12" for 2026-12-12.
+ClassMethod Short(date As %String) As %String
+{
+	set h = ##class(HRCT.Util.SQL).Day(date)
+	if h = "" quit date
+	quit $piece($zdate(h, 5), ",", 1)
+}
+
+/// "Dec 12-18" or "Dec 12-Jan 8".
+ClassMethod Range(from As %String, to As %String) As %String
+{
+	set a = ..Short(from), b = ..Short(to)
+	if $piece(a, " ", 1) = $piece(b, " ", 1) quit a_"-"_$piece(b, " ", 2)
+	quit a_"-"_b
+}
+
+}

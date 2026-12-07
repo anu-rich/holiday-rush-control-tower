@@ -1,0 +1,28 @@
+{
+  "name": "HRCTSuppliersToCall",
+  "label": "Suppliers to call today",
+  "description": "Supplier was more than 8 hours late on 20 percent or more of its deliveries and has purchase orders due within 7 days.",
+  "type": "DeepSee",
+  "baseObject": "Supplier",
+  "status": "Active",
+  "watchingThreshold": 1,
+  "warningThreshold": 2,
+  "issueKpi": true,
+  "defaultIssueSeverity": 3,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HRCTSupplierRisk",
+    "kpiMeasure": "%COUNT",
+    "valueType": "raw",
+    "kpiConditions": [
+      "[CallAction].[H1].[State].&[Open]"
+    ],
+    "kpiDimensions": [
+      {
+        "name": "supplier",
+        "label": "Supplier",
+        "cubeDimension": "[Supplier].[H1].[Name]"
+      }
+    ]
+  }
+}

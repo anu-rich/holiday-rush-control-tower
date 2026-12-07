@@ -1,0 +1,35 @@
+{
+  "name": "HRCTExpiringUnitsPct",
+  "label": "Units in stock that expire within 21 days",
+  "description": "Share of units in stock whose lot expires 1 to 21 days after the as-of date, too close to expiry to ship to stores.",
+  "type": "DeepSee",
+  "baseObject": "ProductInventory",
+  "status": "Active",
+  "watchingThreshold": 20,
+  "warningThreshold": 40,
+  "issueKpi": false,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HRCTLotExpiry",
+    "kpiMeasure": "Quantity",
+    "valueType": "percentage",
+    "kpiConditions": [
+      "[ExpiryStatus].[H1].[Status].&[TooSoonToShip]"
+    ],
+    "baseConditions": [
+      "[Site].[H1].[LocationId].&[LOC-WARE-001]"
+    ],
+    "kpiDimensions": [
+      {
+        "name": "category",
+        "label": "Category",
+        "cubeDimension": "[Category].[H1].[Category]"
+      },
+      {
+        "name": "product",
+        "label": "Product",
+        "cubeDimension": "[ProductName].[H1].[Name]"
+      }
+    ]
+  }
+}

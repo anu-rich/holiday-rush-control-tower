@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Holiday Rush Control Tower</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-row">
+      <div>
+        <h1>Holiday Rush Control Tower</h1>
+        <p class="sub">CrunchCo Distribution Center, Harrisburg PA &middot; data as of <strong id="asof">&hellip;</strong></p>
+      </div>
+      <nav aria-label="Other views" class="links">
+        <a href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=HRCT/Control%20Tower.dashboard">IRIS BI dashboard</a>
+        <a href="how.html">How this is computed</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section aria-labelledby="h-tiles">
+      <h2 id="h-tiles" class="visually-hidden">The warehouse at a glance</h2>
+      <div class="tiles" id="tiles" aria-busy="true"></div>
+    </section>
+
+    <section aria-labelledby="h-today" class="today">
+      <div class="section-head">
+        <h2 id="h-today">Today</h2>
+        <p class="hint" id="today-summary">Loading the action list&hellip;</p>
+      </div>
+      <ol class="lines" id="lines" aria-live="polite"></ol>
+      <details class="handled" id="handled-box" hidden>
+        <summary>Handled today (<span id="handled-count">0</span>)</summary>
+        <ul class="handled-list" id="handled"></ul>
+      </details>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p>Every line is an issue in InterSystems Supply Chain Orchestrator (SCO). Closing a line closes the issue, with your note as its comment.
+      Stock is valued at each part's purchase price and baskets at their selling price, both taken from the dataset's own orders.
+      Tiles show this application's exact figures; under each one is the SCO Business KPI that measures the same thing.</p>
+    <p id="error" class="error" role="alert" hidden></p>
+  </footer>
+
+  <template id="tile-template">
+    <article class="tile">
+      <header><h3 class="tile-title"></h3><span class="status"></span></header>
+      <p class="value"><span class="big"></span><span class="unit"></span></p>
+      <p class="label"></p>
+      <div class="chart"></div>
+      <p class="detail"></p>
+      <footer>
+        <span class="kpi"></span>
+        <a class="how">How this is computed</a>
+      </footer>
+    </article>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>

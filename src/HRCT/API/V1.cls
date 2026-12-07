@@ -1,0 +1,220 @@
+Include %occInclude
+
+/// REST API v1, under /hrct/api/v1. All answers are JSON; errors look like
+/// {"error":{"status":400,"message":"..."}}.
+/// <table>
+/// <tr><td>GET /health</td><td>application, version, as-of date, dataset and startup state</td></tr>
+/// <tr><td>GET /as-of</td><td>the as-of setting and the date in effect</td></tr>
+/// <tr><td>PUT /as-of</td><td>change it: {"value":"2026-12-20"} or {"value":"today"}; dependent cubes are rebuilt</td></tr>
+/// <tr><td>GET /dataset</td><td>rows per SC_Data table, expected (from the files) and present</td></tr>
+/// <tr><td>GET /inventory/expiry[?asOf=YYYY-MM-DD]</td><td>lots and units by expiry status</td></tr>
+/// <tr><td>GET /python[?asOf=YYYY-MM-DD]</td><td>Embedded Python facts and a shelf-life summary computed in Python</td></tr>
+/// <tr><td>GET /today</td><td>Sam's ranked action list; every line is one SCO issue</td></tr>
+/// <tr><td>POST /actions/{uid}/close</td><td>close a line's SCO issue with a note: {"note":"..."}</td></tr>
+/// <tr><td>GET /tiles</td><td>the five tiles with exact figures</td></tr>
+/// <tr><td>GET /kpis</td><td>this application's SCO Business KPI values, read through SCO's Analytics API</td></tr>
+/// <tr><td>GET /items/{item}/next-lot[?asOf=YYYY-MM-DD]</td><td>the in-stock lot that expires next among lots that can still ship</td></tr>
+/// <tr><td>GET /weather</td><td>the stored humidity forecast for the next 48 hours</td></tr>
+/// <tr><td>POST /weather/refresh[?source=auto|open-meteo|nws|fixture]</td><td>fetch the forecast now</td></tr>
+/// </table>
+Class HRCT.API.V1 Extends HRCT.API.Base
+{
+
+XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
+{
+<Routes>
+<Route Url="/health" Method="GET" Call="Health"/>
+<Route Url="/as-of" Method="GET" Call="GetAsOf"/>
+<Route Url="/as-of" Method="PUT" Call="PutAsOf"/>
+<Route Url="/dataset" Method="GET" Call="Dataset"/>
+<Route Url="/inventory/expiry" Method="GET" Call="InventoryExpiry"/>
+<Route Url="/python" Method="GET" Call="Python"/>
+<Route Url="/today" Method="GET" Call="Today"/>
+<Route Url="/actions/:uid/close" Method="POST" Call="CloseAction"/>
+<Route Url="/tiles" Method="GET" Call="Tiles"/>
+<Route Url="/kpis" Method="GET" Call="Kpis"/>
+<Route Url="/items/:item/next-lot" Method="GET" Call="NextLot"/>
+<Route Url="/weather" Method="GET" Call="Weather"/>
+<Route Url="/weather/refresh" Method="POST" Call="WeatherRefresh"/>
+</Routes>
+}
+
+ClassMethod Health() As %Status
+{
+	set dataset = ..DatasetState()
+	set ready = $get(^HRCT.State("ready"))
+	set startup = {"finishedAt":(ready)}
+	do startup.%Set("ready", ready '= "", "boolean")
+	set reply = {
+		"status":"ok",
+		"application":(##class(HRCT.Setup).#APPNAME),
+		"version":(##class(HRCT.Setup).#VERSION),
+		"namespace":($namespace),
+		"asOf":(##class(HRCT.AsOf).Date()),
+		"dataset":(dataset),
+		"startup":(startup),
+		"ipm":(##class(HRCT.Setup).IPMState())
+	}
+	quit ..Reply(reply)
+}
+
+ClassMethod GetAsOf() As %Status
+{
+	quit ..Reply(..AsOfInfo())
+}
+
+ClassMethod PutAsOf() As %Status
+{
+	set body = ..Body()
+	if '$isobject(body) || (body.value = "") quit ..Fail(..#HTTP400BADREQUEST, "Send {""value"":""YYYY-MM-DD""} or {""value"":""today""}")
+	if ##class(HRCT.AsOf).Resolve(body.value) = "" quit ..Fail(..#HTTP400BADREQUEST, "Not a valid as-of date: "_body.value_". Use YYYY-MM-DD or today.")
+	set sc = ##class(HRCT.AsOf).Set(body.value, .rebuilt)
+	if $$$ISERR(sc) quit ..Fail(..#HTTP500INTERNALSERVERERROR, $system.Status.GetErrorText(sc))
+	set info = ..AsOfInfo(), cubes = []
+	for i = 1:1:$length(rebuilt, ",") {
+		if $piece(rebuilt, ",", i) '= "" {
+			do cubes.%Push($piece(rebuilt, ",", i))
+		}
+	}
+	set info.rebuiltCubes = cubes
+	// the action cubes changed: let SCO raise and close the issues now instead of within the minute
+	set raised = ##class(HRCT.Actions).RaiseIssues()
+	do info.%Set("issuesUpdated", $$$ISOK(raised), "boolean")
+	// SCO raises a KPI issue only once per record: the action list adds follow-ups where needed
+	try { do ##class(HRCT.Actions).Today() } catch {}
+	quit ..Reply(info)
+}
+
+ClassMethod Dataset() As %Status
+{
+	set state = ..DatasetState(.tables)
+	set state.tables = tables
+	quit ..Reply(state)
+}
+
+/// Lots and units by expiry status. The status is computed in SQL with HRCT.AsOfExpiryStatus,
+/// the same function the IRIS BI cube uses, for the as-of date or a one-off ?asOf=.
+ClassMethod InventoryExpiry() As %Status
+{
+	set override = ..Param("asOf")
+	if (override '= "") && (##class(HRCT.AsOf).Resolve(override) = "") quit ..Fail(..#HTTP400BADREQUEST, "asOf must be YYYY-MM-DD or today")
+	set asOf = ##class(HRCT.AsOf).Date(override)
+	set statuses = $listbuild("Expired", "TooSoonToShip", "OkToShip", "NoExpiryDate")
+	set lots = {}, units = {}, ptr = 0
+	while $listnext(statuses, ptr, s) {
+		do lots.%Set(s, 0, "number")
+		do units.%Set(s, 0, "number")
+	}
+	set sql = "SELECT HRCT.AsOfExpiryStatus(expirationDate, ?) AS expiryStatus, quantity FROM SC_Data.ProductInventory WHERE quantity > 0"
+	set rs = ##class(%SQL.Statement).%ExecDirect(, sql, asOf)
+	if rs.%SQLCODE < 0 quit ..Fail(..#HTTP500INTERNALSERVERERROR, rs.%Message)
+	while rs.%Next() {
+		set s = rs.%Get("expiryStatus")
+		do lots.%Set(s, lots.%Get(s) + 1, "number")
+		do units.%Set(s, units.%Get(s) + rs.%Get("quantity"), "number")
+	}
+	quit ..Reply({"asOf":(asOf), "shipWindowDays":(##class(HRCT.AsOf).ShipWindowDays()), "lots":(lots), "units":(units)})
+}
+
+ClassMethod Python() As %Status
+{
+	set override = ..Param("asOf")
+	if (override '= "") && (##class(HRCT.AsOf).Resolve(override) = "") quit ..Fail(..#HTTP400BADREQUEST, "asOf must be YYYY-MM-DD or today")
+	quit ..Reply({}.%FromJSON(##class(HRCT.Py).Info(override)))
+}
+
+ClassMethod Today() As %Status
+{
+	quit ..Reply(##class(HRCT.Actions).Today())
+}
+
+ClassMethod CloseAction(uid As %String) As %Status
+{
+	if '$match(uid, "[A-Za-z0-9][A-Za-z0-9._-]{0,127}") quit ..Fail(..#HTTP404NOTFOUND, "Not an issue uid: "_uid)
+	set body = ..Body()
+	set note = $select($isobject(body):$zstrip(body.note, "<>W"), 1:"")
+	if note = "" quit ..Fail(..#HTTP400BADREQUEST, "Send {""note"":""what was done""}")
+	if $length(note) > 2000 quit ..Fail(..#HTTP400BADREQUEST, "The note is longer than 2000 characters")
+	set result = ##class(HRCT.Actions).Close(uid, note, $username)
+	if result.status '= 200 quit ..Fail(result.status_" "_$case(result.status, 400:"Bad Request", 404:"Not Found", 409:"Conflict", 502:"Bad Gateway", :"Internal Server Error"), result.message)
+	quit ..Reply(result)
+}
+
+ClassMethod Tiles() As %Status
+{
+	quit ..Reply(##class(HRCT.Tiles).All())
+}
+
+ClassMethod Kpis() As %Status
+{
+	quit ..Reply(##class(HRCT.Tiles).KpiValues())
+}
+
+ClassMethod NextLot(item As %String) As %Status
+{
+	set override = ..Param("asOf")
+	if (override '= "") && (##class(HRCT.AsOf).Resolve(override) = "") quit ..Fail(..#HTTP400BADREQUEST, "asOf must be YYYY-MM-DD or today")
+	if '$match(item, "[A-Za-z0-9_.-]{1,64}") quit ..Fail(..#HTTP404NOTFOUND, "Unknown item")
+	set site = ..Param("site")
+	set result = ##class(HRCT.Metrics).NextLot(item, override, $select(site '= "":site, 1:"LOC-WARE-001"))
+	if result.name = "" {
+		set result.error = {"status":404, "message":("Unknown item "_item)}
+		quit ..Reply(result, ..#HTTP404NOTFOUND)
+	}
+	if '$isobject(result.lot) {
+		set result.error = {"status":404, "message":("No lot of "_item_" in stock with more than "_result.shipWindowDays_" days left")}
+		quit ..Reply(result, ..#HTTP404NOTFOUND)
+	}
+	quit ..Reply(result)
+}
+
+ClassMethod Weather() As %Status
+{
+	quit ..Reply(##class(HRCT.Weather.Forecast).Summary())
+}
+
+ClassMethod WeatherRefresh() As %Status
+{
+	set source = $zconvert(..Param("source"), "L")
+	if (source '= "") && '$listfind($listbuild("auto", "open-meteo", "nws", "fixture"), source) quit ..Fail(..#HTTP400BADREQUEST, "source must be auto, open-meteo, nws or fixture")
+	quit ..Reply(##class(HRCT.Weather.Forecast).Refresh(source))
+}
+
+/// The as-of setting, the date in effect and the rules derived from it.
+ClassMethod AsOfInfo() As %DynamicObject
+{
+	set window = ##class(HRCT.AsOf).ShipWindowDays()
+	set info = {
+		"setting":(##class(HRCT.AsOf).Setting()),
+		"date":(##class(HRCT.AsOf).Date()),
+		"default":(##class(HRCT.AsOf).#DEFAULT),
+		"shipWindowDays":(window),
+		"rules":{
+			"Expired":"0 days left or fewer",
+			"TooSoonToShip":("1 to "_window_" days left"),
+			"OkToShip":("more than "_window_" days left")
+		}
+	}
+	quit info
+}
+
+/// Expected rows (from the load report) and rows present, in total and per table.
+ClassMethod DatasetState(Output tables As %DynamicArray) As %DynamicObject
+{
+	set tables = [], rows = 0, expected = 0, complete = 1, report = ""
+	try { set report = {}.%FromJSON($get(^HRCT.Config("dataset"), "{}")) } catch {}
+	if $isobject(report) && $isobject(report.tables) {
+		set iter = report.tables.%GetIterator()
+		while iter.%GetNext(.k, .t) {
+			set n = ##class(HRCT.Data.Loader).Count(t.table)
+			set rows = rows + n, expected = expected + t.expected
+			if n < t.expected set complete = 0
+			do tables.%Push({"table":(t.table), "file":(t.file), "rows":(n), "expected":(t.expected)})
+		}
+	}
+	set state = {"rows":(rows), "expected":(expected)}
+	do state.%Set("loaded", complete && (expected > 0), "boolean")
+	quit state
+}
+
+}

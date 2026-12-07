@@ -1,0 +1,28 @@
+{
+  "name": "HRCTHumidHours48h",
+  "label": "Damp hours in the next 48 h",
+  "description": "Forecast hours in the next 48 hours with relative humidity of 85 percent or more at the distribution center.",
+  "type": "DeepSee",
+  "baseObject": "HumidityReading",
+  "status": "Active",
+  "watchingThreshold": 1,
+  "warningThreshold": 3,
+  "issueKpi": false,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HRCTHumidity",
+    "kpiMeasure": "%COUNT",
+    "valueType": "raw",
+    "kpiConditions": [
+      "[Window].[H1].[Window].&[Next48h]",
+      "[Band].[H1].[Band].&[Humid]"
+    ],
+    "kpiDimensions": [
+      {
+        "name": "source",
+        "label": "Source",
+        "cubeDimension": "[Source].[H1].[Source]"
+      }
+    ]
+  }
+}

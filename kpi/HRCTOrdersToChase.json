@@ -1,0 +1,28 @@
+{
+  "name": "HRCTOrdersToChase",
+  "label": "Late store orders to chase",
+  "description": "Store orders from this site are past their committed delivery date and not delivered yet.",
+  "type": "DeepSee",
+  "baseObject": "Location",
+  "status": "Active",
+  "watchingThreshold": 1,
+  "warningThreshold": 1,
+  "issueKpi": true,
+  "defaultIssueSeverity": 2,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HRCTSiteRisk",
+    "kpiMeasure": "%COUNT",
+    "valueType": "raw",
+    "kpiConditions": [
+      "[OrdersAction].[H1].[State].&[Open]"
+    ],
+    "kpiDimensions": [
+      {
+        "name": "location",
+        "label": "Location",
+        "cubeDimension": "[Location].[H1].[Name]"
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "HRCTBasketsAbovePlan",
+  "label": "Baskets with orders above the demand plan",
+  "description": "Units booked to ship in the next 28 days exceed the demand plan for this basket.",
+  "type": "DeepSee",
+  "baseObject": "Product",
+  "status": "Active",
+  "watchingThreshold": 1,
+  "warningThreshold": 2,
+  "issueKpi": true,
+  "defaultIssueSeverity": 2,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HRCTBasketPlan",
+    "kpiMeasure": "%COUNT",
+    "valueType": "raw",
+    "kpiConditions": [
+      "[PlanAction].[H1].[State].&[Open]"
+    ],
+    "kpiDimensions": [
+      {
+        "name": "basket",
+        "label": "Basket",
+        "cubeDimension": "[Product].[H1].[Name]"
+      }
+    ]
+  }
+}
