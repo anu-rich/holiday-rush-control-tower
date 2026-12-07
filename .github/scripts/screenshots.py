@@ -3,8 +3,8 @@
     python3 .github/scripts/screenshots.py OUTPUT_DIR
 
 Needs Playwright with Chromium. Sam's page uses Basic authentication; the IRIS BI pages use the
-portal's login form, which is filled in once. The stored forecast is first switched to the recorded
-one, so the pictures match the numbers in the README.
+portal's login form, which is filled in once; the Streamlit app needs no login. The stored forecast
+is first switched to the recorded one, so the pictures match the numbers in the README.
 """
 import base64
 import os
@@ -17,6 +17,7 @@ BASE = os.environ.get('BASE_URL', 'http://localhost:52773').rstrip('/')
 USER = os.environ.get('IRIS_USER', 'superuser')
 PASSWORD = os.environ.get('IRIS_PASSWORD', 'SYS')
 DASHBOARD = BASE + '/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=HRCT/Control%20Tower.dashboard'
+STREAMLIT = os.environ.get('STREAMLIT_URL', 'http://localhost:8501').rstrip('/')
 
 
 def portal_login(page):
@@ -35,7 +36,7 @@ def shot(page, out, name, full=True):
 
 
 def use_recorded_forecast():
-    request = urllib.request.Request(BASE + '/hrct/api/v1/weather/refresh?source=fixture', data=b'', method='POST')
+    request = urllib.request.Request(BASE + '/hrct/api/v1/weather/refresh?source=recorded', data=b'', method='POST')
     token = base64.b64encode(f'{USER}:{PASSWORD}'.encode()).decode()
     request.add_header('Authorization', 'Basic ' + token)
     with urllib.request.urlopen(request, timeout=120) as response:
@@ -60,6 +61,17 @@ def main(out):
         page.goto(DASHBOARD, wait_until='networkidle')
         page.wait_for_timeout(10000)
         shot(page, out, 'bi-dashboard.png', full=False)
+        # Streamlit scrolls inside the page, so a tall window shows each page whole
+        streamlit = browser.new_context(viewport={'width': 1440, 'height': 2300})
+        page = streamlit.new_page()
+        page.goto(STREAMLIT + '/?supplier=SUP-0002', wait_until='networkidle')
+        page.get_by_text('Whom to call').first.wait_for(timeout=120000)
+        page.wait_for_timeout(3000)
+        shot(page, out, 'streamlit-supplier-call.png')
+        page.goto(STREAMLIT + '/dashboards', wait_until='networkidle')
+        page.get_by_text('Humidity in the next 48 hours').first.wait_for(timeout=120000)
+        page.wait_for_timeout(4000)
+        shot(page, out, 'streamlit-dashboard.png')
         phone = browser.new_context(viewport={'width': 390, 'height': 844}, http_credentials=credentials,
                                     device_scale_factor=2, is_mobile=True)
         page = phone.new_page()

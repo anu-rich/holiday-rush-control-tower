@@ -14,8 +14,9 @@ Include %occInclude
 /// <tr><td>GET /tiles</td><td>the five tiles with exact figures</td></tr>
 /// <tr><td>GET /kpis</td><td>this application's SCO Business KPI values, read through SCO's Analytics API</td></tr>
 /// <tr><td>GET /items/{item}/next-lot[?asOf=YYYY-MM-DD]</td><td>the in-stock lot that expires next among lots that can still ship</td></tr>
+/// <tr><td>GET /suppliers/{id}</td><td>the call sheet for one supplier: deliveries, orders due, backup suppliers, what to do</td></tr>
 /// <tr><td>GET /weather</td><td>the stored humidity forecast for the next 48 hours</td></tr>
-/// <tr><td>POST /weather/refresh[?source=auto|open-meteo|nws|fixture]</td><td>fetch the forecast now</td></tr>
+/// <tr><td>POST /weather/refresh[?source=auto|open-meteo|nws|recorded]</td><td>fetch the forecast now</td></tr>
 /// </table>
 Class HRCT.API.V1 Extends HRCT.API.Base
 {
@@ -34,6 +35,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 <Route Url="/tiles" Method="GET" Call="Tiles"/>
 <Route Url="/kpis" Method="GET" Call="Kpis"/>
 <Route Url="/items/:item/next-lot" Method="GET" Call="NextLot"/>
+<Route Url="/suppliers/:id" Method="GET" Call="Supplier"/>
 <Route Url="/weather" Method="GET" Call="Weather"/>
 <Route Url="/weather/refresh" Method="POST" Call="WeatherRefresh"/>
 </Routes>
@@ -52,6 +54,7 @@ ClassMethod Health() As %Status
 		"namespace":($namespace),
 		"asOf":(##class(HRCT.AsOf).Date()),
 		"dataset":(dataset),
+		"ownDataset":(..DatasetState(, "capacity")),
 		"startup":(startup),
 		"ipm":(##class(HRCT.Setup).IPMState())
 	}
@@ -89,6 +92,11 @@ ClassMethod Dataset() As %Status
 {
 	set state = ..DatasetState(.tables)
 	set state.tables = tables
+	set state.source = ##class(HRCT.Data.Loader).Source()
+	set own = ..DatasetState(.ownTables, "capacity")
+	set own.tables = ownTables
+	set own.description = "Spare weekly capacity confirmed by the suppliers for the holiday rush: this application's own dataset (data/capacity), in SCO's object ProductionCapacity"
+	set state.ownDataset = own
 	quit ..Reply(state)
 }
 
@@ -168,6 +176,17 @@ ClassMethod NextLot(item As %String) As %Status
 	quit ..Reply(result)
 }
 
+/// Sam's call sheet for one supplier (<method>HRCT.Actions.CallSheet</method>).
+ClassMethod Supplier(id As %String) As %Status
+{
+	if '$match(id, "[A-Za-z0-9_.-]{1,64}") quit ..Fail(..#HTTP404NOTFOUND, "Unknown supplier")
+	set override = ..Param("asOf")
+	if (override '= "") && (##class(HRCT.AsOf).Resolve(override) = "") quit ..Fail(..#HTTP400BADREQUEST, "asOf must be YYYY-MM-DD or today")
+	set sheet = ##class(HRCT.Actions).CallSheet(id, override)
+	if '$isobject(sheet) quit ..Fail(..#HTTP404NOTFOUND, "Unknown supplier "_id)
+	quit ..Reply(sheet)
+}
+
 ClassMethod Weather() As %Status
 {
 	quit ..Reply(##class(HRCT.Weather.Forecast).Summary())
@@ -176,7 +195,7 @@ ClassMethod Weather() As %Status
 ClassMethod WeatherRefresh() As %Status
 {
 	set source = $zconvert(..Param("source"), "L")
-	if (source '= "") && '$listfind($listbuild("auto", "open-meteo", "nws", "fixture"), source) quit ..Fail(..#HTTP400BADREQUEST, "source must be auto, open-meteo, nws or fixture")
+	if (source '= "") && '$listfind($listbuild("auto", "open-meteo", "nws", "recorded", "fixture"), source) quit ..Fail(..#HTTP400BADREQUEST, "source must be auto, open-meteo, nws or recorded")
 	quit ..Reply(##class(HRCT.Weather.Forecast).Refresh(source))
 }
 
@@ -198,11 +217,12 @@ ClassMethod AsOfInfo() As %DynamicObject
 	quit info
 }
 
-/// Expected rows (from the load report) and rows present, in total and per table.
-ClassMethod DatasetState(Output tables As %DynamicArray) As %DynamicObject
+/// Expected rows (from the load report) and rows present, in total and per table, for the contest
+/// dataset or (<var>key</var> "capacity") this application's own dataset.
+ClassMethod DatasetState(Output tables As %DynamicArray, key As %String = "dataset") As %DynamicObject
 {
 	set tables = [], rows = 0, expected = 0, complete = 1, report = ""
-	try { set report = {}.%FromJSON($get(^HRCT.Config("dataset"), "{}")) } catch {}
+	try { set report = {}.%FromJSON($get(^HRCT.Config(key), "{}")) } catch {}
 	if $isobject(report) && $isobject(report.tables) {
 		set iter = report.tables.%GetIterator()
 		while iter.%GetNext(.k, .t) {

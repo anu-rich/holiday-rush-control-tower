@@ -154,10 +154,13 @@ function closeForm(line, item) {
   return form;
 }
 
+let supplierCall = '';
+
 function renderLine(line) {
   const item = el('li', { class: 'line', id: 'line-' + line.rank });
   const money = el('div', { class: 'money' }, [usd.format(line.money), el('small', { text: line.moneyLabel })]);
   const body = el('div', { class: 'body' }, [el('h3', { text: line.title }), el('p', { text: line.text })]);
+  if (line.backup) body.append(el('p', { class: 'backup', text: line.backup }));
   const meta = el('p', { class: 'meta' });
   if (line.issue && line.issue.uid) {
     meta.append(el('span', { text: 'SCO issue ' + line.issue.uid + ' · ' + line.issue.status + ' · severity ' + line.issue.severity }));
@@ -165,6 +168,9 @@ function renderLine(line) {
     meta.append(el('span', { text: 'SCO is raising the issue; reload in a minute to close it' }));
   }
   meta.append(el('span', { text: 'raised by ' + line.kpi }));
+  if (line.kind === 'supplier' && supplierCall) {
+    meta.append(el('a', { href: supplierCall + '/?supplier=' + encodeURIComponent(line.objectId), class: 'call-link', text: 'Open the supplier call' }));
+  }
   meta.append(el('a', { href: line.how, text: 'How this is computed' }));
   body.append(meta);
   if (line.issue && line.issue.uid) {
@@ -183,6 +189,9 @@ function renderLine(line) {
 
 function loadToday() {
   return api('today').then((today) => {
+    supplierCall = (today.links && today.links.supplierCall) || '';
+    const nav = document.getElementById('supplier-call-link');
+    if (nav && supplierCall) { nav.href = supplierCall + '/'; nav.hidden = false; }
     const list = document.getElementById('lines');
     list.textContent = '';
     today.lines.forEach((line) => list.append(renderLine(line)));

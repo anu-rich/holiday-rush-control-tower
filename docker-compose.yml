@@ -1,5 +1,7 @@
 # Holiday Rush Control Tower: InterSystems Supply Chain Orchestrator Community Edition with the
-# CrunchCo contest dataset and this application, behind the InterSystems Web Gateway.
+# CrunchCo contest dataset and this application, behind the InterSystems Web Gateway, plus two small
+# services: the weather service that replays a recorded forecast, and the Streamlit app that reads
+# IRIS BI through its REST API.
 #
 #   docker compose up -d --build --wait     build, start, and wait until ready
 #   docker compose down                     stop and remove (the next start is fresh)
@@ -7,9 +9,13 @@
 # Settings (environment variables or a .env file next to this file):
 #   AS_OF_DATE        the date every "today" calculation uses: YYYY-MM-DD or "today" (default 2026-12-11)
 #   WEB_PORT          host port of the web server (default 52773)
+#   STREAMLIT_PORT    host port of the Streamlit app, on this computer only (default 8501)
 #   SUPERSERVER_PORT  host port of the IRIS superserver, for JDBC/ODBC tools (default 1972)
 #   WEATHER_SOURCE    humidity forecast: auto (Open-Meteo, then the US National Weather Service, then
-#                     the recorded forecast in data/weather), open-meteo, nws or fixture (default auto)
+#                     the recorded forecast from the weather service), open-meteo, nws or recorded
+#                     (default auto)
+#   SCO_API_USER, SCO_API_PASSWORD  the IRIS account that the start hook and the Streamlit app use for
+#                     SCO's and IRIS BI's REST APIs (default superuser / SYS, the Community Edition's)
 
 services:
   sco:
@@ -21,8 +27,14 @@ services:
     environment:
       AS_OF_DATE: ${AS_OF_DATE:-2026-12-11}
       WEATHER_SOURCE: ${WEATHER_SOURCE:-auto}
+      WEATHER_RECORDED_URL: http://weather:8080
+      STREAMLIT_PUBLIC_URL: http://localhost:${STREAMLIT_PORT:-8501}
+      SCO_API_USER: ${SCO_API_USER:-superuser}
+      SCO_API_PASSWORD: ${SCO_API_PASSWORD:-SYS}
     ports:
       - "${SUPERSERVER_PORT:-1972}:1972"
+    depends_on:
+      - weather
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -52,3 +64,38 @@ services:
       timeout: 10s
       retries: 6
       start_period: 120s
+
+  # Replays a recorded Open-Meteo forecast over HTTP (docker/weather): the forecast service in IRIS
+  # falls back to it when Open-Meteo and the US National Weather Service do not answer.
+  weather:
+    build: docker/weather
+    image: hrct-weather:latest
+    hostname: weather
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=5)"]
+      interval: 5s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+
+  # Sam's supplier call and the IRIS BI dashboards in Streamlit, read through the IRIS BI REST API
+  # (streamlit/). The port is published on this computer only: the app signs in to IRIS by itself.
+  streamlit:
+    build: streamlit
+    image: hrct-streamlit:latest
+    hostname: streamlit
+    depends_on:
+      - webgateway
+    environment:
+      IRIS_URL: http://webgateway
+      IRIS_USER: ${SCO_API_USER:-superuser}
+      IRIS_PASSWORD: ${SCO_API_PASSWORD:-SYS}
+      PAGE_URL: http://localhost:${WEB_PORT:-52773}
+    ports:
+      - "127.0.0.1:${STREAMLIT_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=5)"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 60s

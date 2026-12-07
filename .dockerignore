@@ -6,3 +6,10 @@
 docs
 .env
 .install-ok
+# built into their own images, not into IRIS: the weather service (with the recorded forecast) and
+# the Streamlit app
+docker/weather
+streamlit
+# the generator of the own dataset and the test downloads
+tools
+tests/py/.data

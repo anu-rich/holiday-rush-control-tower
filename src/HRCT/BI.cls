@@ -11,7 +11,8 @@ Parameter FOLDER = "HRCT";
 
 Parameter DASHBOARD = "Control Tower";
 
-/// Pivot name | cube | MDX | widget subtype | grid row | grid column (12 columns, 10 rows).
+/// Pivot name | cube | MDX | widget subtype | grid row | grid column (12 columns, 10 rows), and an
+/// optional filter control shown on the widget (label and level).
 ClassMethod Pivots() As %DynamicArray
 {
 	quit [
@@ -22,7 +23,8 @@ ClassMethod Pivots() As %DynamicArray
 		{"name":"Units too close to expiry by category", "cube":"HRCTLotExpiry", "chart":"barChart", "row":0, "col":8,
 		 "mdx":"SELECT [Measures].[Quantity] ON 0, NON EMPTY [Category].[H1].[Category].Members ON 1 FROM [HRCTLotExpiry] %FILTER [ExpiryStatus].[H1].[Status].&[TooSoonToShip]"},
 		{"name":"Late store orders by store and carrier", "cube":"HRCTStoreOrderRisk", "chart":"barChartStacked", "row":5, "col":0,
-		 "mdx":"SELECT NON EMPTY [Carrier].[H1].[Name].Members ON 0, NON EMPTY [Customer].[H1].[Name].Members ON 1 FROM [HRCTStoreOrderRisk] %FILTER [DeliveryRisk].[H1].[Risk].&[PastCommitted]"},
+		 "mdx":"SELECT NON EMPTY [Carrier].[H1].[Name].Members ON 0, NON EMPTY [Customer].[H1].[Name].Members ON 1 FROM [HRCTStoreOrderRisk] %FILTER [DeliveryRisk].[H1].[Risk].&[PastCommitted]",
+		 "control":{"label":"Carrier", "property":"[Carrier].[H1].[Name]"}},
 		{"name":"Revenue and demand plan by basket", "cube":"HRCTBasketPlan", "chart":"barChart", "row":5, "col":4,
 		 "mdx":"SELECT {[Measures].[Revenue],[Measures].[PlannedValue],[Measures].[BookedValue]} ON 0, NON EMPTY [Product].[H1].[Name].Members ON 1 FROM [HRCTBasketPlan] %FILTER [ProductType].[H1].[Type].&[Product]"},
 		{"name":"Humidity in the next 48 hours", "cube":"HRCTHumidity", "chart":"lineChart", "row":5, "col":8,
@@ -62,6 +64,12 @@ ClassMethod Create() As %Status
 			set widget.homeRowL = p.row, widget.homeColL = p.col, widget.rowSpanL = 5, widget.colSpanL = 4
 			do ..Try(widget, "width", 420), ..Try(widget, "height", 300)
 			if p.note '= "" do ..Try(widget, "showSidebar", 1), ..Try(widget, "sidebarContent", p.note), ..Try(widget, "sidebarWidth", "140")
+			if $isobject(p.control) {
+				set control = ##class(%DeepSee.Dashboard.Control).%New()
+				set control.action = "applyFilter", control.target = "*", control.targetProperty = p.control.property
+				set control.location = "widget", control.type = "auto", control.label = p.control.label
+				do widget.controls.Insert(control)
+			}
 			do dashboard.widgets.Insert(widget)
 		}
 		set fullName = ..#FOLDER_"/"_..#DASHBOARD_".dashboard"

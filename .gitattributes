@@ -3,5 +3,7 @@
 * text=auto eol=lf
 *.png binary
 *.jpg binary
-# The contest CSV files are kept byte for byte as published (CRLF line endings).
+*.mp4 binary
+# The contest CSV files keep their bytes (CRLF line endings) when someone puts them into
+# data/contest/ for an install without access to GitHub: their SHA-256 is checked.
 data/contest/*.csv -text

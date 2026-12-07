@@ -37,6 +37,23 @@ Method TestCubesMatchMetrics()
 	do $$$AssertEquals(..Mdx("SELECT [Measures].[Revenue] ON 0 FROM [HRCTBasketPlan]"), baskets.revenue, "revenue")
 }
 
+/// The cubes of the supplier call page agree with HRCT.Metrics and with SQL.
+Method TestSupplierCallCubes()
+{
+	set suppliers = ##class(HRCT.Metrics).Suppliers(##class(HRCT.AsOf).Date())
+	do $$$AssertEquals(..Mdx("SELECT FROM [HRCTSupplierDelivery] WHERE [Delivery].[H1].[Status].&[Late]"), suppliers.late, "late deliveries")
+	do $$$AssertEquals(..Mdx("SELECT [Measures].[Late] ON 0 FROM [HRCTSupplierDelivery]"), suppliers.late, "the Late measure")
+	set delivered = ..Mdx("SELECT FROM [HRCTSupplierDelivery] WHERE [Delivery].[H1].[Status].&[In transit]")
+	do $$$AssertEquals(suppliers.delivered + delivered, ##class(HRCT.Data.Loader).Count("SupplyShipment"), "delivered plus in transit is every shipment")
+	set (units, value) = 0, iter = suppliers.suppliers.%GetIterator()
+	while iter.%GetNext(.k, .s) { set units = units + s.dueUnits, value = value + s.dueValue }
+	do $$$AssertEquals(..Mdx("SELECT [Measures].[Units] ON 0 FROM [HRCTPurchaseOrderRisk] WHERE [Due].[H1].[Window].&[Due in 7 days]"), units, "units due in 7 days")
+	do $$$AssertEquals(..Mdx("SELECT [Measures].[Value] ON 0 FROM [HRCTPurchaseOrderRisk] WHERE [Due].[H1].[Window].&[Due in 7 days]"), value, "value due in 7 days")
+	set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT SUM(bandwidth) AS n FROM SC_Data.ProductionCapacity")
+	do rs.%Next()
+	do $$$AssertEquals(..Mdx("SELECT [Measures].[SpareUnits] ON 0 FROM [HRCTSupplierCapacity]"), +rs.%Get("n"), "spare units of the own dataset")
+}
+
 /// The single cell of an MDX query, rounded to cents.
 ClassMethod Mdx(query As %String) As %String
 {

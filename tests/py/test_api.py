@@ -79,6 +79,7 @@ class ApplicationTest(unittest.TestCase):
         self.assertEqual(body['namespace'], 'SC')
         self.assertTrue(body['startup']['ready'], body)
         self.assertTrue(body['dataset']['loaded'], body)
+        self.assertTrue(body['ownDataset']['loaded'], body)
         self.assertTrue(body['ipm']['registered'], 'module not registered with IPM: the build fell back to a direct compile')
 
     def test_login_is_required_and_browsers_are_asked_for_it(self):
@@ -115,6 +116,21 @@ class ApplicationTest(unittest.TestCase):
         self.assertEqual(set(by_file), set(expected))
         for name, count in expected.items():
             self.assertEqual(by_file[name]['rows'], count, name)
+        with open(oracle.MANIFEST, encoding='utf-8') as f:
+            manifest = json.load(f)
+        self.assertEqual(body['source']['commit'], manifest['commit'], 'downloaded from the pinned commit')
+        self.assertEqual(body['source']['files'], 17)
+
+    def test_own_dataset_is_in_sco(self):
+        """The own dataset: every capacity record is in SCO's ProductionCapacity object, which SCO's Data API serves."""
+        offers = oracle.capacity()
+        own = get('/dataset')['ownDataset']
+        self.assertTrue(own['loaded'], own)
+        self.assertEqual([(t['file'], t['table'], t['rows']) for t in own['tables']],
+                         [('productionCapacity.csv', 'ProductionCapacity', len(offers))])
+        status, _, records = call('GET', SCO + '/scdata/v1/productioncapacities?pageSize=1000')
+        self.assertEqual(status, 200, records)
+        self.assertEqual(sorted(r['uid'] for r in records), sorted(o['uid'] for o in offers.values()))
 
     def test_default_as_of_date(self):
         body = get('/as-of')
@@ -293,6 +309,17 @@ class TodayTest(unittest.TestCase):
             self.assertNotEqual(issues[0].get('status'), 'closed', line['title'])
             self.assertEqual(issues[0].get('impactedObjectId'), line['objectId'])
 
+    def test_supplier_lines_name_their_backups(self):
+        for supplier in ('SUP-0002', 'SUP-0005'):
+            line = next(line for line in self.today['lines'] if line['objectId'] == supplier)
+            expected = backup_calls(supplier)
+            got = [(c['supplierId'], c['units'], c['parts']) for c in line['facts']['backupCalls']]
+            self.assertEqual(got, expected, supplier)
+            names = {s['id']: s['name'] for s in oracle.suppliers(ASOF)}
+            first, second = expected[0], expected[1]
+            self.assertEqual(line['backup'], 'If they cannot confirm: %s can cover %s units of %d parts within 2 days, %s %s units of %d parts.'
+                             % (names[first[0]], '{:,}'.format(int(first[1])), first[2], names[second[0]], '{:,}'.format(int(second[1])), second[2]))
+
     def test_supplier_issues_raised_by_the_kpi(self):
         open_issues = [i for i in sco_issues('HRCTSuppliersToCall') if i.get('status') != 'closed']
         self.assertEqual(sorted(i['impactedObjectId'] for i in open_issues), ['SUP-0002', 'SUP-0005'])
@@ -301,15 +328,67 @@ class TodayTest(unittest.TestCase):
             self.assertEqual(issue.get('impactedObjectType'), 'Supplier')
 
 
-class WeatherFixtureTest(unittest.TestCase):
-    """Switches the stored forecast to the recorded one, so the humidity numbers are known."""
+def backup_calls(supplier):
+    """The oracle's backups of one supplier's parts, per backup supplier: [(id, units, parts)], most units first."""
+    units, parts = {}, {}
+    for (s, _), backup in oracle.backups(ASOF).items():
+        if s == supplier and backup:
+            units[backup['supplierId']] = units.get(backup['supplierId'], 0) + backup['covers']
+            parts[backup['supplierId']] = parts.get(backup['supplierId'], 0) + 1
+    return sorted(((b, units[b], parts[b]) for b in units), key=lambda x: (-x[1], x[0]))
+
+
+class SupplierCallSheetTest(unittest.TestCase):
+    """GET /suppliers/{id}: the call sheet behind the Streamlit supplier call page."""
+
+    def test_golden_oven_bakery(self):
+        sheet = get('/suppliers/SUP-0002')
+        self.assertEqual(sheet['asOf'], ASOF)
+        self.assertTrue(sheet['decision']['call'])
+        backups = oracle.backups(ASOF)
+        for item in sheet['supplier']['items']:
+            expected = backups[('SUP-0002', item['productId'])]
+            got = item['backup']
+            if expected is None:
+                self.assertIsNone(got, item)
+                continue
+            self.assertEqual((got['supplierId'], got['covers'], got['leadTimeDays']),
+                             (expected['supplierId'], expected['covers'], expected['lead']), item['productId'])
+            self.assertAlmostEqual(got['unitCost'], expected['cost'], places=2)
+        self.assertEqual([(c['supplierId'], c['units'], c['parts']) for c in sheet['supplier']['backupCalls']], backup_calls('SUP-0002'))
+        steps = sheet['decision']['steps']
+        self.assertTrue(steps[0].startswith('Call Golden Oven Bakery now: confirm the 18 open purchase orders due Dec 12-18'), steps[0])
+        self.assertEqual(len(steps), 1 + len(sheet['supplier']['backupCalls']) + (1 if sheet['supplier']['noBackup'] else 0))
+        self.assertIsNotNone(sheet['line'], 'the supplier line has its SCO issue')
+
+    def test_every_supplier(self):
+        calls = {s['id']: s['call'] for s in oracle.suppliers(ASOF)}
+        for supplier, call in calls.items():
+            sheet = get('/suppliers/' + supplier)
+            self.assertEqual(sheet['decision']['call'], call, supplier)
+            for item in sheet['supplier']['items']:
+                backup = item['backup']
+                if backup:
+                    self.assertNotEqual(backup['supplierId'], supplier)
+                    self.assertLessEqual(backup['leadTimeDays'], 7)
+                    self.assertLess(backup['latePct'], 20, 'a supplier late on 20 percent or more is never a backup')
+
+    def test_unknown_supplier(self):
+        status, _, _ = call('GET', API + '/suppliers/NO-SUCH-SUPPLIER')
+        self.assertEqual(status, 404)
+
+
+class WeatherRecordedTest(unittest.TestCase):
+    """Switches the stored forecast to the recorded one, which the weather container replays over
+    HTTP, so the humidity numbers are known."""
 
     def test_recorded_forecast(self):
-        status, _, body = call('POST', API + '/weather/refresh?source=fixture')
+        status, _, body = call('POST', API + '/weather/refresh?source=recorded')
         self.assertEqual(status, 200, body)
         start, hours = oracle.fixture_hours()
         window = oracle.humidity_window(start, hours)
-        self.assertEqual(body['source'], 'fixture')
+        self.assertEqual(body['source'], 'recorded', body.get('attempts'))
+        self.assertIn('replayed by the weather container', body['sourceLabel'])
         self.assertEqual(body['humidHours'], window['humidHours'])
         self.assertEqual(body['maxRH'], window['maxRH'])
         self.assertEqual(len(body['hours']), 48)
@@ -322,6 +401,11 @@ class WeatherFixtureTest(unittest.TestCase):
         self.assertEqual(line['issue']['uid'], 'HRCT-HUMID-2026-12-01')
         expected = oracle.today(ASOF, humid_hours=window['humidHours'])
         self.assertEqual([(l['kind'], l['objectId']) for l in today['lines']], [(k, o) for k, o, _ in expected])
+
+    def test_earlier_source_name(self):
+        status, _, body = call('POST', API + '/weather/refresh?source=fixture')
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body['source'], 'recorded')
 
 
 class ZCloseLineTest(unittest.TestCase):

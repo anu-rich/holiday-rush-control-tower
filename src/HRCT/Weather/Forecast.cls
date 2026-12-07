@@ -3,9 +3,11 @@ Include %occInclude
 /// Humidity forecast for the CrunchCo Distribution Center (Harrisburg, PA).
 /// <ol>
 /// <li><method>Fetch</method> (Embedded Python) asks Open-Meteo for the hourly forecast, then the US
-/// National Weather Service, and falls back to a recorded Open-Meteo forecast
-/// (data/weather/open-meteo-harrisburg.json) when neither answers. Neither service needs a key
-/// (Open-Meteo's free API is for non-commercial use); requests carry this application's User-Agent and nothing else.</li>
+/// National Weather Service, and falls back to a recorded Open-Meteo forecast when neither answers.
+/// The recording is served over HTTP by the weather container of docker-compose.yml
+/// (docker/weather, an Open-Meteo look-alike at WEATHER_RECORDED_URL), so every forecast comes from
+/// outside IRIS. Neither public service needs a key (Open-Meteo's free API is for non-commercial
+/// use); requests carry this application's User-Agent and nothing else.</li>
 /// <li><method>Store</method> writes the hours as records of SCO's custom object HumidityReading
 /// (created through SCO's Data Model API by <class>HRCT.Weather.Setup</class>).</li>
 /// <li>The humidity cube is rebuilt and <method>SyncIssue</method> opens an SCO issue (external event)
@@ -23,7 +25,7 @@ Parameter LATITUDE = "40.26407";
 
 Parameter LONGITUDE = "-76.79541";
 
-Parameter USERAGENT = "holiday-rush-control-tower/0.1 (+https://github.com/anu-rich/holiday-rush-control-tower)";
+Parameter USERAGENT = "holiday-rush-control-tower/0.2 (+https://github.com/anu-rich/holiday-rush-control-tower)";
 
 /// Relative humidity (percent) from which an hour counts as damp.
 Parameter THRESHOLD = 85;
@@ -39,15 +41,14 @@ Parameter TRIGGER = "HRCTHumidity48h";
 Parameter CUBE = "HRCTHumidity";
 
 /// Fetch, store, rebuild the cube and open or close the issue. <var>source</var> is auto (default,
-/// or the WEATHER_SOURCE setting), open-meteo, nws or fixture. Returns <method>Summary</method> plus
-/// stored and attempts.
+/// or the WEATHER_SOURCE setting), open-meteo, nws or recorded (fixture is accepted for recorded).
+/// Returns <method>Summary</method> plus stored and attempts.
 ClassMethod Refresh(source As %String = "") As %DynamicObject
 {
-	if source = "" set source = ..DefaultSource()
+	set source = $select(source = "":..DefaultSource(), 1:..Normalize(source))
 	lock +^HRCT.Weather("refresh"):30
 	try {
-		set fixture = ##class(HRCT.Setup).Home()_"data/weather/open-meteo-harrisburg.json"
-		set data = {}.%FromJSON(..Fetch(source, ..#LATITUDE, ..#LONGITUDE, fixture, ..#USERAGENT))
+		set data = {}.%FromJSON(..Fetch(source, ..#LATITUDE, ..#LONGITUDE, ..RecordedUrl(), ..#USERAGENT))
 		set stored = ..Store(data)
 		if stored > 0 {
 			set ^HRCT.Weather("last") = {"source":(data.source), "fetchedAt":(data.fetchedAt), "start":(data.start), "note":(data.note), "attempts":(data.attempts)}.%ToJSON()
@@ -69,16 +70,32 @@ ClassMethod Refresh(source As %String = "") As %DynamicObject
 	quit summary
 }
 
-/// The WEATHER_SOURCE setting (auto, open-meteo, nws or fixture), auto when unset.
+/// The WEATHER_SOURCE setting (auto, open-meteo, nws or recorded), auto when unset.
 ClassMethod DefaultSource() As %String
 {
-	set s = $zconvert($zstrip($system.Util.GetEnviron("WEATHER_SOURCE"), "<>W"), "L")
-	quit $select($listfind($listbuild("auto", "open-meteo", "nws", "fixture"), s):s, 1:"auto")
+	quit ..Normalize($system.Util.GetEnviron("WEATHER_SOURCE"))
+}
+
+/// A source name: auto, open-meteo, nws or recorded ("fixture", the earlier name, means recorded).
+ClassMethod Normalize(source As %String) As %String
+{
+	set s = $zconvert($zstrip(source, "<>W"), "L")
+	if s = "fixture" set s = "recorded"
+	quit $select($listfind($listbuild("auto", "open-meteo", "nws", "recorded"), s):s, 1:"auto")
+}
+
+/// Base URL of the service that replays the recorded forecast: WEATHER_RECORDED_URL, by default the
+/// weather container of docker-compose.yml.
+ClassMethod RecordedUrl() As %String
+{
+	set url = $zstrip($system.Util.GetEnviron("WEATHER_RECORDED_URL"), "<>W")
+	quit $select(url '= "":url, 1:"http://weather:8080")
 }
 
 /// Embedded Python: the hourly forecast as JSON {source, fetchedAt, start, note, hours: [{t, rh, tc}],
-/// attempts: [{source, ok, error}]}. Times are UTC, "YYYY-MM-DD HH:00:00".
-ClassMethod Fetch(source As %String, latitude As %String, longitude As %String, fixture As %String, agent As %String) As %String [ Language = python ]
+/// attempts: [{source, ok, error}]}. Times are UTC, "YYYY-MM-DD HH:00:00". <var>recorded</var> is
+/// the base URL of the service that replays the recorded forecast with Open-Meteo's API.
+ClassMethod Fetch(source As %String, latitude As %String, longitude As %String, recorded As %String, agent As %String) As %String [ Language = python ]
 {
     import datetime
     import json
@@ -117,10 +134,10 @@ ClassMethod Fetch(source As %String, latitude As %String, longitude As %String, 
                 out[(start + datetime.timedelta(hours=i)).strftime("%Y-%m-%d %H:00:00")] = item["value"]
         return out
 
-    def open_meteo():
-        url = ("https://api.open-meteo.com/v1/forecast?latitude=" + str(latitude) + "&longitude=" + str(longitude)
+    def open_meteo(base):
+        url = (base + "/v1/forecast?latitude=" + str(latitude) + "&longitude=" + str(longitude)
                + "&hourly=relative_humidity_2m,temperature_2m&forecast_days=3&timezone=UTC")
-        return from_open_meteo(get(url, "application/json"))
+        return get(url, "application/json")
 
     def nws():
         point = get("https://api.weather.gov/points/%.4f,%.4f" % (float(latitude), float(longitude)), "application/geo+json")
@@ -133,21 +150,21 @@ ClassMethod Fetch(source As %String, latitude As %String, longitude As %String, 
 
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     fetched = now.strftime("%Y-%m-%d %H:%M:%S")
-    plans = {"auto": ["open-meteo", "nws", "fixture"], "open-meteo": ["open-meteo", "fixture"],
-             "nws": ["nws", "fixture"], "fixture": ["fixture"]}
+    plans = {"auto": ["open-meteo", "nws", "recorded"], "open-meteo": ["open-meteo", "recorded"],
+             "nws": ["nws", "recorded"], "recorded": ["recorded"]}
     attempts = []
     for name in plans.get(str(source), plans["auto"]):
         try:
             note = ""
             begin = now.strftime("%Y-%m-%d %H:00:00")
-            if name == "fixture":
-                with open(fixture, encoding="utf-8") as f:
-                    recorded = json.load(f)
-                hours = from_open_meteo(recorded["response"])
-                begin = recorded["recordedAt"][:13].replace("T", " ") + ":00:00"
-                note = "recorded forecast of " + recorded["recordedAt"][:10]
+            if name == "recorded":
+                payload = open_meteo(str(recorded).rstrip("/"))
+                recorded_at = payload["recordedAt"]
+                hours = from_open_meteo(payload)
+                begin = recorded_at[:13].replace("T", " ") + ":00:00"
+                note = "recorded forecast of " + recorded_at[:10]
             elif name == "open-meteo":
-                hours = open_meteo()
+                hours = from_open_meteo(open_meteo("https://api.open-meteo.com"))
             else:
                 hours = nws()
             first = datetime.datetime.strptime(begin, "%Y-%m-%d %H:%M:%S")
@@ -210,8 +227,8 @@ ClassMethod Summary() As %DynamicObject
 		"hours":[], "humidHours":0, "maxRH":"", "firstHumid":"", "firstHumidLocal":"", "eventKey":"",
 		"sourceLabel":(..SourceLabel(last.source)), "fetchedLabel":""
 	}
-	if last.source = "fixture" {
-		set result.sourceLabel = "Open-Meteo forecast recorded on "_$piece(last.note, " of ", 2)
+	if last.source = "recorded" {
+		set result.sourceLabel = "Open-Meteo forecast recorded on "_$piece(last.note, " of ", 2)_", replayed by the weather container"
 		set fallback = 0
 		if $isobject(last.attempts) {
 			set iter = last.attempts.%GetIterator()
@@ -223,7 +240,7 @@ ClassMethod Summary() As %DynamicObject
 	}
 	do result.%Set("available", 0, "boolean"), result.%Set("alert", 0, "boolean")
 	if (last.source = "") || (last.start = "") quit result
-	set result.fetchedLabel = $select(last.source = "fixture":"", 1:"fetched "_$extract(last.fetchedAt, 1, 16)_" UTC")
+	set result.fetchedLabel = $select(last.source = "recorded":"", 1:"fetched "_$extract(last.fetchedAt, 1, 16)_" UTC")
 	set from = ##class(HRCT.Util.SQL).Seconds(last.start), to = from + (..#WINDOWHOURS * 3600)
 	set (humid, max) = 0, first = ""
 	set rs = ##class(HRCT.Util.SQL).Run("SELECT observedAt, relativeHumidity, temperatureC FROM SC_Data.HumidityReading WHERE locationId = ? AND source = ? ORDER BY observedAt", ..#LOCATION, last.source)
@@ -252,7 +269,7 @@ ClassMethod Summary() As %DynamicObject
 
 ClassMethod SourceLabel(source As %String) As %String [ CodeMode = expression ]
 {
-$case(source, "open-meteo":"Open-Meteo forecast", "nws":"US National Weather Service forecast", "fixture":"recorded Open-Meteo forecast", :"no forecast yet")
+$case(source, "open-meteo":"Open-Meteo forecast", "nws":"US National Weather Service forecast", "recorded":"recorded Open-Meteo forecast", :"no forecast yet")
 }
 
 /// Open the damp-weather issue in SCO when the forecast calls for it (one issue per event, keyed by

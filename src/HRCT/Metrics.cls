@@ -29,6 +29,9 @@ Parameter SHIPFIRSTDAYS = 7;
 /// Product categories that suffer in damp air (cookies go soft, candy canes get sticky, popcorn goes stale).
 Parameter SENSITIVE = "Candy,Cookies,Snacks";
 
+/// A backup supplier must deliver within this many days, the window of the purchase orders due.
+Parameter BACKUPLEADDAYS = 7;
+
 /// Seconds that a summary is reused within one process.
 Parameter MEMOSECONDS = 5;
 
@@ -67,7 +70,9 @@ ClassMethod Products(Output info, Output cost, Output price)
 
 /// One value from a small lookup table that the cubes use per fact: "productName", "category",
 /// "cost" (unit purchase price), "customerName", "carrierName", "orderCarrier" (carrier name of an
-/// order's first shipment). Each table is loaded once a minute per process.
+/// order's first shipment), "supplierName", "siteSupplier" (supplier uid of a supplier's site),
+/// "orderSupplier" (supplier uid of a purchase order) and "orderDue" ($lb(status, requested
+/// delivery day as $HOROLOG) of a purchase order). Each table is loaded once a minute per process.
 ClassMethod Lookup(map As %String, key As %String) As %String
 {
 	if key = "" quit ""
@@ -96,10 +101,29 @@ ClassMethod LoadMap(map As %String) [ Private ]
 		for m = "productName", "category", "cost" { set ^||HRCT.Map(m) = now }
 		quit
 	}
-	if (map = "customerName") || (map = "carrierName") {
-		set table = $select(map = "customerName":"Customer", 1:"Carrier")
+	if (map = "customerName") || (map = "carrierName") || (map = "supplierName") {
+		set table = $case(map, "customerName":"Customer", "carrierName":"Carrier", :"Supplier")
 		set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name FROM SC_Data."_table)
 		while rs.%Next() { set ^||HRCT.Map(map, rs.%Get("uid")) = rs.%Get("name") }
+		quit
+	}
+	if map = "siteSupplier" {
+		set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, primaryLocationId FROM SC_Data.Supplier")
+		while rs.%Next() {
+			if rs.%Get("primaryLocationId") '= "" set ^||HRCT.Map(map, rs.%Get("primaryLocationId")) = rs.%Get("uid")
+		}
+		quit
+	}
+	if (map = "orderSupplier") || (map = "orderDue") {
+		set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, supplierId, orderStatus, requestedDeliveryDate FROM SC_Data.PurchaseOrder")
+		while rs.%Next() {
+			set po = rs.%Get("uid")
+			if po = "" continue
+			set ^||HRCT.Map("orderSupplier", po) = rs.%Get("supplierId")
+			set ^||HRCT.Map("orderDue", po) = $listbuild(rs.%Get("orderStatus"), ##class(HRCT.Util.SQL).Day(rs.%Get("requestedDeliveryDate")))
+		}
+		set now = $zhorolog
+		for m = "orderSupplier", "orderDue" { set ^||HRCT.Map(m) = now }
 		quit
 	}
 	if map = "orderCarrier" {
@@ -156,15 +180,19 @@ $select(+whole = 0:0, 1:+$normalize((part * 100) / whole, 2))
 
 // ------------------------------------------------------------------ tile 1: suppliers
 
-/// Delivery performance of every supplier (deliveries up to the as-of date) and its purchase orders
-/// due in the next DUEDAYS days: {asOf, lateHours, callShare, dueFrom, dueTo, delivered, late, early,
-/// onTime, latePct, onTimePct, suppliers: [{id, name, delivered, late, early, onTime, latePct, band,
-/// dueOrders, dueValue, dueUnits, items: [{productId, name, units}], call}]}.
+/// Delivery performance of every supplier (deliveries up to the as-of date), its purchase orders
+/// due in the next DUEDAYS days and, for each part due, the supplier to call if it cannot confirm
+/// them (<method>Backup</method>, from the spare capacity in this application's own dataset):
+/// {asOf, lateHours, callShare, backupLeadDays, dueFrom, dueTo, delivered, late, early, onTime,
+/// latePct, onTimePct, suppliers: [{id, name, delivered, late, early, onTime, latePct, band,
+/// dueOrders, dueValue, dueUnits, items: [{productId, name, units, backup}], backupCalls:
+/// [{supplierId, name, units, parts, leadTimeDays, latePct, items}], noBackup: [{productId, name,
+/// units}], call}]}.
 ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 {
 	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
 	set from = today + 1, to = today + ..#DUEDAYS, limit = ..#LATEHOURS
-	do ..Products(.info)
+	do ..Products(.info, .cost)
 	set rs = ##class(HRCT.Util.SQL).Run("SELECT supplierId, actualTimeOfArrival, requestedTimeOfArrival FROM SC_Data.SupplyShipment WHERE actualTimeOfArrival IS NOT NULL")
 	while rs.%Next() {
 		set id = rs.%Get("supplierId"), arrived = rs.%Get("actualTimeOfArrival")
@@ -193,23 +221,31 @@ ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 		set s(id, "dueUnits") = $get(s(id, "dueUnits")) + units
 		if p '= "" set qty(id, p) = $get(qty(id, p)) + units
 	}
-	set result = {"asOf":(asOf), "lateHours":(limit), "callShare":(..#CALLSHARE + 0), "dueFrom":($zdate(from, 3)), "dueTo":($zdate(to, 3)), "suppliers":[]}
-	set (tDelivered, tLate, tEarly, tOnTime) = 0
-	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name FROM SC_Data.Supplier ORDER BY uid")
+	set result = {"asOf":(asOf), "lateHours":(limit), "callShare":(..#CALLSHARE + 0), "backupLeadDays":(..#BACKUPLEADDAYS), "dueFrom":($zdate(from, 3)), "dueTo":($zdate(to, 3)), "suppliers":[]}
+	// every supplier's late share first: backups are chosen among all of them
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name FROM SC_Data.Supplier")
 	while rs.%Next() {
 		set id = rs.%Get("uid")
+		if id = "" continue
+		set delivered = +$get(s(id, "delivered"))
+		set names(id) = rs.%Get("name"), share(id) = $select(delivered:$get(s(id, "late")) / delivered, 1:0)
+	}
+	do ..Capacity(.offers)
+	set (tDelivered, tLate, tEarly, tOnTime) = 0, id = ""
+	for {
+		set id = $order(names(id))
+		quit:id=""
 		set delivered = +$get(s(id, "delivered")), late = +$get(s(id, "late"))
 		set early = +$get(s(id, "early")), onTime = +$get(s(id, "onTime"))
-		set share = $select(delivered:late / delivered, 1:0)
 		set dueOrders = +$get(s(id, "dueOrders"))
-		kill order
+		kill order, calls
 		set p = ""
 		for {
 			set p = $order(qty(id, p), 1, units)
 			quit:p=""
 			set order(-units, p) = units
 		}
-		set list = [], k = ""
+		set list = [], none = [], k = ""
 		for {
 			set k = $order(order(k))
 			quit:k=""
@@ -217,18 +253,29 @@ ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 			for {
 				set p = $order(order(k, p), 1, units)
 				quit:p=""
-				do list.%Push({"productId":(p), "name":($listget($get(info(p)), 1)), "units":(+units)})
+				set item = {"productId":(p), "name":($listget($get(info(p)), 1)), "units":(+units)}
+				set backup = ..Backup(p, units, id, .offers, .share, .names, $get(cost(p)))
+				if $isobject(backup) {
+					set item.backup = backup, b = backup.supplierId
+					set calls(b) = $get(calls(b)) + backup.covers, calls(b, "parts") = $get(calls(b, "parts")) + 1
+					if backup.leadTimeDays > $get(calls(b, "lead")) set calls(b, "lead") = backup.leadTimeDays
+					set calls(b, "items", $increment(calls(b, "items"))) = {"productId":(p), "name":(item.name), "covers":(backup.covers), "units":(+units)}
+				} else {
+					do item.%Set("backup", "", "null")
+					do none.%Push({"productId":(p), "name":(item.name), "units":(+units)})
+				}
+				do list.%Push(item)
 			}
 		}
 		set entry = {
-			"id":(id), "name":(rs.%Get("name")),
+			"id":(id), "name":(names(id)),
 			"delivered":(delivered), "late":(late), "early":(early), "onTime":(onTime),
 			"latePct":(..Pct(late, delivered)),
-			"band":($select(share >= ..#CALLSHARE:"20 percent or more", share >= 0.1:"10 to 20 percent", 1:"Under 10 percent")),
+			"band":(..Band(share(id))),
 			"dueOrders":(dueOrders), "dueValue":(..Money($get(s(id, "dueValue")))), "dueUnits":(+$get(s(id, "dueUnits"))),
-			"items":(list)
+			"items":(list), "backupCalls":(..Calls(.calls, .names, .share)), "noBackup":(none)
 		}
-		do entry.%Set("call", (share >= ..#CALLSHARE) && (dueOrders > 0), "boolean")
+		do entry.%Set("call", (share(id) >= ..#CALLSHARE) && (dueOrders > 0), "boolean")
 		do result.suppliers.%Push(entry)
 		set tDelivered = tDelivered + delivered, tLate = tLate + late, tEarly = tEarly + early, tOnTime = tOnTime + onTime
 	}
@@ -246,6 +293,183 @@ ClassMethod SupplierFact(supplierId As %String, field As %String) As %String
 		if s.id = supplierId return s.%Get(field)
 	}
 	quit ""
+}
+
+/// Band of a late share (0 to 1): "20 percent or more", "10 to 20 percent" or "Under 10 percent".
+ClassMethod Band(share As %Numeric) As %String [ CodeMode = expression ]
+{
+$select(share >= ..#CALLSHARE:"20 percent or more", share >= 0.1:"10 to 20 percent", 1:"Under 10 percent")
+}
+
+// ------------------------------------------------------------------ backups (own dataset)
+
+/// The spare weekly capacity that the suppliers confirmed for the holiday rush: this application's
+/// own dataset (data/capacity), loaded into SCO's ProductionCapacity object, whose facility is the
+/// supplier's site. offers(productId, supplierId) = $lb(spare units per week, lead time in days,
+/// unit price, uid).
+ClassMethod Capacity(Output offers)
+{
+	kill offers
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, primaryLocationId FROM SC_Data.Supplier")
+	while rs.%Next() {
+		if rs.%Get("primaryLocationId") '= "" set site(rs.%Get("primaryLocationId")) = rs.%Get("uid")
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, facilityId, productId, bandwidth, leadTime, unitCost FROM SC_Data.ProductionCapacity")
+	while rs.%Next() {
+		set supplier = $get(site(rs.%Get("facilityId"))), p = rs.%Get("productId")
+		if (supplier = "") || (p = "") || (+rs.%Get("bandwidth") <= 0) continue
+		set offers(p, supplier) = $listbuild(+rs.%Get("bandwidth"), +rs.%Get("leadTime"), +rs.%Get("unitCost"), rs.%Get("uid"))
+	}
+}
+
+/// The supplier to call for <var>units</var> of part <var>p</var> if <var>supplier</var> cannot
+/// confirm them: another supplier that confirmed spare capacity for the part, delivers within
+/// BACKUPLEADDAYS days and was late on less than CALLSHARE of its own deliveries; among them the one
+/// that covers most of the units, then the one late least often, then the shortest lead time, the
+/// lowest price and the lowest id. Returns {supplierId, name, covers, spareUnits, leadTimeDays,
+/// unitCost, premiumPct, latePct, capacityUid} or "" when no supplier qualifies.
+ClassMethod Backup(p As %String, units As %Numeric, supplier As %String, ByRef offers, ByRef share, ByRef names, price As %Numeric = 0) As %DynamicObject [ Private ]
+{
+	set (best, bestKey) = "", other = ""
+	for {
+		set other = $order(offers(p, other), 1, offer)
+		quit:other=""
+		if (other = supplier) || ($listget(offer, 2) > ..#BACKUPLEADDAYS) || ($get(share(other), 1) >= ..#CALLSHARE) continue
+		set covers = $select($listget(offer, 1) < units:$listget(offer, 1), 1:units)
+		set key = $listbuild(-covers, $get(share(other)), $listget(offer, 2), $listget(offer, 3), other)
+		if (best = "") || ..Before(key, bestKey) set best = other, bestKey = key
+	}
+	if best = "" quit ""
+	set offer = offers(p, best), cost = $listget(offer, 3)
+	quit {
+		"supplierId":(best), "name":($get(names(best))), "covers":(-$listget(bestKey, 1)),
+		"spareUnits":($listget(offer, 1)), "leadTimeDays":($listget(offer, 2)), "unitCost":(cost),
+		"premiumPct":($select(+price:+$normalize(((cost - price) * 100) / price, 1), 1:0)),
+		"latePct":(..Pct($get(share(best)), 1)), "capacityUid":($listget(offer, 4))
+	}
+}
+
+/// Does key <var>a</var> sort before key <var>b</var>? Keys are $lb(number, number, number, number, text).
+ClassMethod Before(a As %List, b As %List) As %Boolean [ Private ]
+{
+	for i = 1:1:4 {
+		set x = $listget(a, i), y = $listget(b, i)
+		if x < y return 1
+		if x > y return 0
+	}
+	quit $listget(b, 5) ] $listget(a, 5)
+}
+
+/// The backup suppliers of one supplier's parts, most units first: [{supplierId, name, units,
+/// parts, leadTimeDays, latePct, items: [{productId, name, covers, units}]}].
+ClassMethod Calls(ByRef calls, ByRef names, ByRef share) As %DynamicArray [ Private ]
+{
+	set b = ""
+	for {
+		set b = $order(calls(b), 1, units)
+		quit:b=""
+		set order(-units, b) = ""
+	}
+	set list = [], k = ""
+	for {
+		set k = $order(order(k))
+		quit:k=""
+		set b = ""
+		for {
+			set b = $order(order(k, b))
+			quit:b=""
+			set items = [], n = ""
+			for {
+				set n = $order(calls(b, "items", n), 1, item)
+				quit:n=""
+				do items.%Push(item)
+			}
+			do list.%Push({"supplierId":(b), "name":($get(names(b))), "units":(-k), "parts":(+$get(calls(b, "parts"))),
+				"leadTimeDays":(+$get(calls(b, "lead"))), "latePct":(..Pct($get(share(b)), 1)), "items":(items)})
+		}
+	}
+	quit list
+}
+
+// ------------------------------------------------------------------ helpers for the delivery, order and capacity cubes
+
+/// A stored timestamp as ODBC text (YYYY-MM-DD HH:MM:SS), whether it is text or a %PosixTime value.
+ClassMethod Odbc(value As %String) As %String
+{
+	if value ? 4N1"-"2N1"-"2N.E quit $extract(value, 1, 19)
+	if value ? .1"-"1.N {
+		set odbc = ""
+		try { set odbc = ##class(%Library.PosixTime).LogicalToOdbc(value) } catch {}
+		quit $extract(odbc, 1, 19)
+	}
+	quit ""
+}
+
+/// A supply shipment on the as-of date, against its requested time of arrival: Late (more than
+/// LATEHOURS after), Early (more than LATEHOURS before), On time, or In transit (not arrived by the
+/// as-of date). The same rule as <method>Suppliers</method>.
+ClassMethod DeliveryStatus(requested As %String, actual As %String) As %String
+{
+	set arrived = ##class(HRCT.AsOf).ToHorolog(actual)
+	if (arrived = "") || (arrived > ##class(HRCT.AsOf).Horolog()) quit "In transit"
+	set hours = ##class(HRCT.Util.SQL).Hours(..Odbc(requested), ..Odbc(actual))
+	if hours = "" quit "On time"
+	quit $select(hours > ..#LATEHOURS:"Late", hours < (-..#LATEHOURS):"Early", 1:"On time")
+}
+
+/// Day of arrival (YYYY-MM-DD) of a supply shipment that arrived by the as-of date, else "".
+ClassMethod ArrivalDay(actual As %String) As %String
+{
+	set arrived = ##class(HRCT.AsOf).ToHorolog(actual)
+	if (arrived = "") || (arrived > ##class(HRCT.AsOf).Horolog()) quit ""
+	quit $zdate(arrived, 3)
+}
+
+/// 1 when the shipment arrived by the as-of date more than LATEHOURS after the requested time.
+ClassMethod IsLate(requested As %String, actual As %String) As %Integer [ CodeMode = expression ]
+{
+..DeliveryStatus(requested, actual) = "Late"
+}
+
+/// Hours between the requested time and the arrival of a shipment that arrived by the as-of date
+/// (negative when early), else "".
+ClassMethod HoursLate(requested As %String, actual As %String) As %String
+{
+	if ..ArrivalDay(actual) = "" quit ""
+	quit ##class(HRCT.Util.SQL).Hours(..Odbc(requested), ..Odbc(actual))
+}
+
+/// A purchase order on the as-of date: Closed, Past due (not closed, requested for delivery on or
+/// before the as-of date), Due in 7 days (DUEDAYS: requested 1 to 7 days after it), Later, or
+/// No date.
+ClassMethod DueWindow(orderId As %String) As %String
+{
+	set info = ..Lookup("orderDue", orderId)
+	if info = "" quit "No date"
+	if $zconvert($listget(info, 1), "U") = "CLOSED" quit "Closed"
+	set day = $listget(info, 2), today = ##class(HRCT.AsOf).Horolog()
+	if day = "" quit "No date"
+	quit $select(day <= today:"Past due", day <= (today + ..#DUEDAYS):"Due in 7 days", 1:"Later")
+}
+
+/// Requested delivery day (YYYY-MM-DD) of a purchase order that is not closed, else "".
+ClassMethod DueDay(orderId As %String) As %String
+{
+	set info = ..Lookup("orderDue", orderId)
+	if (info = "") || ($zconvert($listget(info, 1), "U") = "CLOSED") || ($listget(info, 2) = "") quit ""
+	quit $zdate($listget(info, 2), 3)
+}
+
+/// Name of the supplier whose site (Location uid) holds a capacity record.
+ClassMethod SiteSupplierName(facilityId As %String) As %String [ CodeMode = expression ]
+{
+..Lookup("supplierName", ..Lookup("siteSupplier", facilityId))
+}
+
+/// One field of the supplier whose site holds a capacity record (see <method>SupplierFact</method>).
+ClassMethod SiteSupplierFact(facilityId As %String, field As %String) As %String [ CodeMode = expression ]
+{
+..SupplierFact(..Lookup("siteSupplier", facilityId), field)
 }
 
 // ------------------------------------------------------------------ tile 2: lots and expiry

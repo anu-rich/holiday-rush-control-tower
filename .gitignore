@@ -3,3 +3,5 @@ __pycache__/
 .DS_Store
 .env
 .install-ok
+# the contest dataset, downloaded by the tests and the generator
+tests/py/.data/

@@ -94,7 +94,7 @@ ClassMethod Today(asOf As %String = "") As %DynamicObject
 		}
 		set ranked(-line.money, seq) = line
 	}
-	set result = {"asOf":(asOf), "generatedAt":($zdatetime($horolog, 3)), "lines":[], "handled":[]}
+	set result = {"asOf":(asOf), "generatedAt":($zdatetime($horolog, 3)), "lines":[], "handled":[], "links":{"supplierCall":(##class(HRCT.Setup).StreamlitUrl())}}
 	set (rank, total) = 0, m = ""
 	for {
 		set m = $order(ranked(m))
@@ -424,13 +424,81 @@ ClassMethod SupplierLine(supplier As %DynamicObject, data As %DynamicObject) As 
 	set text = text_"."
 	quit {
 		"kpi":"HRCTSuppliersToCall", "kind":"supplier", "objectType":"Supplier", "objectId":(supplier.id),
-		"title":("Call "_supplier.name), "text":(text),
+		"title":("Call "_supplier.name), "text":(text), "backup":(..BackupText(supplier)),
 		"money":(supplier.dueValue), "moneyLabel":("open purchase orders due "_period),
 		"units":(supplier.dueUnits), "how":"how.html#suppliers",
 		"facts":{"delivered":(supplier.delivered), "late":(supplier.late), "latePct":(supplier.latePct),
 			"dueOrders":(supplier.dueOrders), "dueValue":(supplier.dueValue), "dueUnits":(supplier.dueUnits),
-			"dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "items":(supplier.items)}
+			"dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "items":(supplier.items),
+			"backupCalls":(supplier.backupCalls), "noBackup":(supplier.noBackup)}
 	}
+}
+
+/// "If they cannot confirm: ..." with the two backup suppliers that can cover the most units.
+ClassMethod BackupText(supplier As %DynamicObject) As %String
+{
+	set calls = supplier.backupCalls
+	if '$isobject(calls) || 'calls.%Size() quit "No other supplier has spare capacity for these parts within "_##class(HRCT.Metrics).#BACKUPLEADDAYS_" days: ask "_supplier.name_" for firm delivery dates."
+	set first = calls.%Get(0)
+	set text = "If they cannot confirm: "_first.name_" can cover "_..N(first.units)_" units of "_..N(first.parts)_" "_..Plural(first.parts, "part")_" within "_first.leadTimeDays_" "_..Plural(first.leadTimeDays, "day")
+	if calls.%Size() > 1 {
+		set second = calls.%Get(1)
+		set text = text_", "_second.name_" "_..N(second.units)_" units of "_..N(second.parts)_" "_..Plural(second.parts, "part")
+	}
+	quit text_"."
+}
+
+/// Sam's call sheet for one supplier: its delivery record, the purchase orders due, the backup
+/// suppliers and what to do, with the SCO issue of its "Today" line when it has one.
+/// {asOf, dueFrom, dueTo, lateHours, callShare, backupLeadDays, supplier: {...}, decision: {call,
+/// headline, steps: [...]}, line: {kpi, issue, handled} or null}, or "" for an unknown supplier.
+ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf)
+	set data = ##class(HRCT.Metrics).Cached("Suppliers", asOf), supplier = ""
+	set iter = data.suppliers.%GetIterator()
+	while iter.%GetNext(.k, .s) {
+		if s.id = supplierId set supplier = s
+	}
+	if '$isobject(supplier) quit ""
+	set period = ..Range(data.dueFrom, data.dueTo), steps = [], name = supplier.name
+	set share = $select(supplier.delivered:(supplier.late * 100) / supplier.delivered, 1:0)
+	set record = ..N(supplier.late)_" of "_..N(supplier.delivered)_" deliveries arrived more than "_data.lateHours_" h after the requested time ("_$fnumber(share, ",", 1)_" percent)."
+	if supplier.call {
+		set headline = "Call "_name_" today"
+		do steps.%Push("Call "_name_" now: confirm the "_..N(supplier.dueOrders)_" open purchase "_..Plural(supplier.dueOrders, "order")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_", "_..N(supplier.dueUnits)_" units). "_record)
+		set iter = supplier.backupCalls.%GetIterator()
+		while iter.%GetNext(.k, .call) {
+			set first = call.items.%Get(0)
+			do steps.%Push("If "_name_" cannot confirm, call "_call.name_" ("_$fnumber(call.latePct, ",", 1)_" percent late): it can cover "_..N(call.units)_" units of "_..N(call.parts)_" "_..Plural(call.parts, "part")_" within "_call.leadTimeDays_" "_..Plural(call.leadTimeDays, "day")_", starting with "_..N(first.covers)_" "_first.name_".")
+		}
+		if supplier.noBackup.%Size() {
+			set names = "", units = 0, iter = supplier.noBackup.%GetIterator()
+			while iter.%GetNext(.k, .item) { set names = names_$select(names = "":"", 1:", ")_item.name, units = units + item.units }
+			do steps.%Push("No other supplier can deliver "_names_" ("_..N(units)_" units) within "_data.backupLeadDays_" days: ask "_name_" for firm dates.")
+		}
+	} elseif supplier.dueOrders {
+		set headline = "No call needed"
+		do steps.%Push("No call needed: "_$fnumber(share, ",", 1)_" percent of "_name_"'s deliveries were late, under the "_(data.callShare * 100)_" percent threshold. "_..N(supplier.dueOrders)_" "_..Plural(supplier.dueOrders, "order")_" "_$select(supplier.dueOrders = 1:"is", 1:"are")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_").")
+	} else {
+		set headline = "Nothing due"
+		do steps.%Push("Nothing is due from "_name_" "_period_". "_record)
+	}
+	set decision = {"headline":(headline), "steps":(steps)}
+	do decision.%Set("call", supplier.call, "boolean")
+	set sheet = {"asOf":(asOf), "dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "period":(period), "lateHours":(data.lateHours), "callShare":(data.callShare), "backupLeadDays":(data.backupLeadDays), "supplier":(supplier), "decision":(decision)}
+	// the line's SCO issue, open or handled today
+	do ..OpenIssues(.issues)
+	set handled = ##class(HRCT.Data.Ack).Info("HRCTSuppliersToCall", supplierId, asOf)
+	if $data(issues("HRCTSuppliersToCall", supplierId), info) || $isobject(handled) {
+		set line = {"kpi":"HRCTSuppliersToCall", "issue":null, "handled":null}
+		if $data(info) set line.issue = {"uid":($listget(info, 1)), "severity":(+$listget(info, 2)), "status":($listget(info, 3))}
+		if $isobject(handled) set line.handled = handled
+		set sheet.line = line
+	} else {
+		do sheet.%Set("line", "", "null")
+	}
+	quit sheet
 }
 
 ClassMethod PlanLine(basket As %DynamicObject, data As %DynamicObject) As %DynamicObject [ Private ]

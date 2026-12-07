@@ -1,9 +1,15 @@
 Include %occInclude
 
-/// Loads the contest dataset into SCO's SC_Data tables.
+/// Loads the contest dataset and this application's own dataset into SCO's SC_Data tables.
+/// <p><method>Download</method> fetches the contest dataset at setup (Embedded Python,
+/// <code>python/hrct_fetch.py</code>): the files named in <code>data/contest/dataset.json</code>, from
+/// the contest's setup repository at a pinned commit, each checked against its SHA-256. The
+/// repository does not store them.</p>
 /// <p>Embedded Python (<code>python/hrct_dataset.py</code>) maps the friendly CSV headers onto SC_Data
 /// columns, converts values and stages one file per table; SQL <code>LOAD DATA</code> then loads the
-/// staged files in foreign-key order and every table is checked against its file's row count.</p>
+/// staged files in foreign-key order and every table is checked against its file's row count. The own
+/// dataset (<code>data/capacity/productionCapacity.csv</code>, SC_Data column names as headers) goes
+/// through the same steps into SCO's ProductionCapacity object.</p>
 /// <p>The load only runs into empty tables: if the dataset is already there it is left alone, and if
 /// SC_Data holds other rows the load stops with an error instead of mixing data.</p>
 /// <p>The schema queries (INFORMATION_SCHEMA.COLUMNS with the identity, generated, updatable and
@@ -16,13 +22,64 @@ Include %occInclude
 Class HRCT.Data.Loader
 {
 
-/// Load the CSV files in <var>dir</var> (default: the installed copy of data/contest).
-/// <var>loadedNow</var> is 1 when rows were loaded by this call, 0 when the dataset was already there.
-ClassMethod Load(dir As %String = "", Output loadedNow As %Boolean, verbose As %Boolean = 1) As %Status
+/// Folder of the downloaded contest dataset: &lt;mgr&gt;/hrct/dataset/.
+ClassMethod ContestFolder() As %String
+{
+	quit ##class(HRCT.Setup).Home()_"dataset/"
+}
+
+/// The pinned source of the contest dataset: {repository, commit, download, files, rows}, from
+/// data/contest/dataset.json.
+ClassMethod Source() As %DynamicObject
+{
+	set source = {}
+	try {
+		set stream = ##class(%Stream.FileCharacter).%New()
+		set stream.TranslateTable = "UTF8"
+		$$$ThrowOnError(stream.LinkToFile(##class(HRCT.Setup).Home()_"data/contest/dataset.json"))
+		set manifest = {}.%FromJSON(stream)
+		set source = {"repository":(manifest.repository), "commit":(manifest.commit), "download":(manifest.download), "files":(manifest.files.%Size()), "rows":(manifest.rows)}
+	} catch {
+	}
+	quit source
+}
+
+/// Make sure the contest dataset is in <method>ContestFolder</method>: files already there with the
+/// right SHA-256 are kept, files copied into data/contest/ beforehand are used, the others are
+/// downloaded. Returns an error that says what to do when a file cannot be had; <var>dir</var>
+/// returns the folder.
+ClassMethod Download(Output dir As %String, verbose As %Boolean = 1) As %Status
+{
+	set dir = ..ContestFolder(), home = ##class(HRCT.Setup).Home()
+	set answer = {}.%FromJSON(..Fetch(home_"data/contest/dataset.json", dir, home_"data/contest/", home_"python/"))
+	if 'answer.ok quit $$$ERROR($$$GeneralError, answer.error)
+	set report = answer.report
+	if verbose write "  commit ", report.commit, ": ", report.downloaded.%Size(), " downloaded, ", report.copied.%Size(), " copied from data/contest, ", report.kept.%Size(), " already there; SHA-256 checked", !
+	quit $$$OK
+}
+
+/// Embedded Python: hrct_fetch.fetch() as JSON {ok, report} or {ok: false, error}.
+ClassMethod Fetch(manifest As %String, targetDir As %String, localDir As %String, pythonDir As %String) As %String [ Language = python ]
+{
+    import json
+    import sys
+    if pythonDir not in sys.path:
+        sys.path.insert(0, pythonDir)
+    import hrct_fetch
+    try:
+        return json.dumps({"ok": True, "report": hrct_fetch.fetch(manifest, targetDir, [localDir])})
+    except Exception as error:
+        return json.dumps({"ok": False, "error": str(error)})
+}
+
+/// Load the CSV files in <var>dir</var> (default: the downloaded contest dataset) and keep the load
+/// report in ^HRCT.Config(<var>key</var>). <var>loadedNow</var> is 1 when rows were loaded by this
+/// call, 0 when the dataset was already there.
+ClassMethod Load(dir As %String = "", Output loadedNow As %Boolean, verbose As %Boolean = 1, key As %String = "dataset") As %Status
 {
 	set sc = $$$OK, loadedNow = 0
 	try {
-		if dir = "" set dir = ##class(HRCT.Setup).Home()_"data/contest/"
+		if dir = "" set dir = ..ContestFolder()
 		set dir = ##class(%File).NormalizeDirectory(dir)
 		if '##class(%File).DirectoryExists(dir) $$$ThrowStatus($$$ERROR($$$GeneralError, "Dataset folder not found: "_dir))
 		set stage = ##class(%File).NormalizeDirectory("Temp/hrct-stage", $system.Util.ManagerDirectory())
@@ -45,9 +102,9 @@ ClassMethod Load(dir As %String = "", Output loadedNow As %Boolean, verbose As %
 		}
 		if complete {
 			if verbose write "Dataset already loaded; nothing to do", !
-			if $get(^HRCT.Config("dataset")) = "" {
+			if $get(^HRCT.Config(key)) = "" {
 				set report = ..Report(manifest, "")
-				set ^HRCT.Config("dataset") = report.%ToJSON()
+				set ^HRCT.Config(key) = report.%ToJSON()
 			}
 			quit
 		}
@@ -72,7 +129,7 @@ ClassMethod Load(dir As %String = "", Output loadedNow As %Boolean, verbose As %
 		}
 		set loadedNow = 1
 		set report = ..Report(manifest, added)
-		set ^HRCT.Config("dataset") = report.%ToJSON()
+		set ^HRCT.Config(key) = report.%ToJSON()
 		if verbose write "Loaded ", total, " rows in ", $fnumber($zhorolog - t0, "", 1), " s", !
 		if problems '= "" $$$ThrowStatus($$$ERROR($$$GeneralError, "Dataset load incomplete: "_problems))
 	} catch ex {
@@ -81,7 +138,7 @@ ClassMethod Load(dir As %String = "", Output loadedNow As %Boolean, verbose As %
 	quit sc
 }
 
-/// Expected and loaded rows per table, as stored in ^HRCT.Config("dataset").
+/// Expected and loaded rows per table, as stored in ^HRCT.Config("dataset") or ^HRCT.Config("capacity").
 ClassMethod Report(manifest As %DynamicObject, added) As %DynamicObject [ Private ]
 {
 	set out = {"loadedAt":($zdatetime($horolog, 3)), "tables":[]}, iter = manifest.tables.%GetIterator()

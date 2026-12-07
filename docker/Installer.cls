@@ -9,7 +9,9 @@ Include %occInclude
 /// installer does by default, IPM cannot load any module on this image: its classes are then mapped
 /// into SC only, and the embedded SQL in them is compiled in a context where IPM's own tables do not
 /// exist (SQLCODE -30), so every module.xml import ends in ERROR #5770;</li>
-/// <li>loads this module with <code>zpm "load"</code>, which compiles it and runs its Activate step;
+/// <li>loads this module with <code>zpm "load"</code>, which compiles it and runs its Activate step
+/// (downloading the contest dataset at its pinned commit; when that fails, the build stops with the
+/// download's message);
 /// if IPM cannot be installed (no network to the registry) or <code>zpm "load"</code> fails, compiles
 /// the sources and runs the same Activate step directly, so the application still works, and prints a
 /// loud warning that the module is NOT registered with IPM (the unit test HRCT.Test.IPMTest then
@@ -39,7 +41,13 @@ ClassMethod Run(root As %String) As %Status
 			write !, "== zpm ""load ", root, """", !
 			set loaded = $classmethod("%IPM.Main", "Shell", "load "_root_" -v")
 			if $$$ISERR(loaded) {
-				write !, "zpm load failed: ", $system.Status.GetErrorText(loaded), !
+				set text = $system.Status.GetErrorText(loaded)
+				write !, "zpm load failed: ", text, !
+				// without the contest dataset nothing works: stop here with the download's own message
+				if text [ "contest dataset" {
+					do ..Warn(text)
+					$$$ThrowStatus(loaded)
+				}
 				set ipm = 0
 			}
 		}

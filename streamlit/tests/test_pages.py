@@ -1,0 +1,101 @@
+"""The Streamlit pages, run headless with Streamlit's AppTest against the running Control Tower:
+
+    docker compose exec -T streamlit python -m unittest discover -s tests -v
+
+Each page must render without an exception, with the figures and the decision of the contest data
+as of 2026-12-11.
+"""
+import os
+import unittest
+
+from streamlit.testing.v1 import AppTest
+
+PAGES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'pages')
+
+
+def page(name):
+    return AppTest.from_file(os.path.join(PAGES, name), default_timeout=180)
+
+
+def texts(at):
+    return ' '.join([m.value for m in at.markdown] + [c.value for c in at.caption] + [s.value for s in at.subheader])
+
+
+class SupplierCallPageTest(unittest.TestCase):
+
+    def test_golden_oven_bakery(self):
+        at = page('supplier_call.py')
+        at.query_params['supplier'] = 'SUP-0002'
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertEqual(at.selectbox[0].value, 'SUP-0002')
+        metrics = {m.label: m.value for m in at.metric}
+        self.assertEqual(metrics['Deliveries to date'], '292')
+        self.assertEqual(metrics['More than 8 h late'], '106')
+        self.assertEqual(metrics['Purchase orders due Dec 12-18'], '18')
+        self.assertEqual(metrics['Value due Dec 12-18'], 'USD 56,785')
+        text = texts(at)
+        self.assertIn('Call Golden Oven Bakery today', text)
+        self.assertIn('call North Pole Confections', text)
+        self.assertIn('Who can cover the parts due', text)
+        self.assertTrue(at.text_area, 'a note can be written for the SCO issue')
+        self.assertIn('Called Golden Oven Bakery about the 18 purchase orders due Dec 12-18.', at.text_area[0].value)
+
+    def test_the_first_supplier_is_the_biggest_call(self):
+        at = page('supplier_call.py')
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertEqual(at.selectbox[0].value, 'SUP-0002', 'Golden Oven Bakery: the call with the most money at stake')
+
+    def test_every_supplier(self):
+        """Each supplier as Sam's page links to it (?supplier=...)."""
+        for supplier in ('SUP-0001', 'SUP-0002', 'SUP-0003', 'SUP-0004', 'SUP-0005', 'SUP-0006'):
+            at = page('supplier_call.py')
+            at.query_params['supplier'] = supplier
+            at.run()
+            self.assertFalse(at.exception, (supplier, [e.value for e in at.exception]))
+            self.assertEqual(at.selectbox[0].value, supplier)
+            self.assertEqual(len(at.selectbox[0].options), 6)
+            if supplier == 'SUP-0006':
+                self.assertIn('No call needed', texts(at), 'Ribbon & Box Packaging is on time')
+
+
+class DashboardPageTest(unittest.TestCase):
+
+    def test_control_tower_dashboard(self):
+        at = page('dashboards.py')
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertEqual(at.selectbox[0].value, 'HRCT/Control Tower', "the page opens on this application's dashboard")
+        self.assertEqual(at.selectbox[0].options[0], 'HRCT/Control Tower', 'listed first')
+        self.assertEqual([e.value for e in at.error], [])
+        text = texts(at)
+        for title in ('Supplier deliveries vs requested', 'Units by days left', 'Units too close to expiry by category',
+                      'Late store orders by store and carrier', 'Revenue and demand plan by basket',
+                      'Humidity in the next 48 hours'):
+            self.assertIn(title, text)
+        self.assertIn('Read with Data/GetDashboard', text)
+        self.assertIn('Open-Meteo.com', text)
+
+    def test_dashboard_with_a_kpi_widget(self):
+        """IRIS's own Ens/Analytics/ActivityVolumeAndDuration dashboard has a widget fed by a KPI."""
+        at = page('dashboards.py')
+        at.query_params['dashboard'] = 'Ens/Analytics/ActivityVolumeAndDuration'
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertEqual(at.selectbox[0].value, 'Ens/Analytics/ActivityVolumeAndDuration')
+        self.assertEqual([e.value for e in at.error], [], 'every widget is drawn without an error')
+        self.assertIn('run with Data/KPIExecute', texts(at))
+
+    def test_carrier_filter(self):
+        at = page('dashboards.py')
+        at.run()
+        carrier = next(s for s in at.selectbox if s.label == 'Carrier')
+        self.assertIn('UPS', carrier.options)
+        carrier.set_value('UPS').run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertIn('[Carrier].[H1].[Name].&[UPS]', texts(at))
+
+
+if __name__ == '__main__':
+    unittest.main()

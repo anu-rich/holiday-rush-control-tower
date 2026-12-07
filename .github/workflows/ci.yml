@@ -8,7 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       screenshots:
-        description: "Also take screenshots of the page and the IRIS BI dashboard"
+        description: "Also take screenshots of the page, the IRIS BI dashboard and the Streamlit pages"
+        type: boolean
+        default: false
+      video:
+        description: "Record the demo video (video.yml) instead of installing and testing"
         type: boolean
         default: false
 
@@ -20,7 +24,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  video:
+    if: ${{ inputs.video }}
+    uses: ./.github/workflows/video.yml
+
   install-and-test:
+    if: ${{ !inputs.video }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

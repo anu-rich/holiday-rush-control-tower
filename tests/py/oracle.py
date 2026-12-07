@@ -22,12 +22,18 @@ Rules, for an as-of date D (calendar days, times compared as written in the file
 import collections
 import csv
 import datetime
+import hashlib
 import json
 import os
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, '..', '..', 'data', 'contest')
-FIXTURE = os.path.join(HERE, '..', '..', 'data', 'weather', 'open-meteo-harrisburg.json')
+ROOT = os.path.join(HERE, '..', '..')
+MANIFEST = os.path.join(ROOT, 'data', 'contest', 'dataset.json')
+DATA = os.environ.get('CONTEST_DATA') or os.path.join(HERE, '.data', 'contest')
+FIXTURE = os.path.join(ROOT, 'docker', 'weather', 'open-meteo-harrisburg.json')
+CAPACITY = os.path.join(ROOT, 'data', 'capacity', 'productionCapacity.csv')
+BACKUP_LEAD_DAYS = 7
 SHIP_WINDOW_DAYS = 21
 LATE_HOURS = 8
 CALL_SHARE = 0.20
@@ -41,15 +47,46 @@ SENSITIVE = ('Candy', 'Cookies', 'Snacks')
 SITE = 'LOC-WARE-001'
 
 
+_downloaded = False
+
+
+def contest_folder():
+    """The folder with the contest CSV files. The files named in data/contest/dataset.json are
+    downloaded into tests/py/.data/contest the first time (each checked against its SHA-256);
+    CONTEST_DATA points to another folder that holds them."""
+    global _downloaded
+    if _downloaded:
+        return DATA
+    with open(MANIFEST, encoding='utf-8') as f:
+        manifest = json.load(f)
+    os.makedirs(DATA, exist_ok=True)
+    for item in manifest['files']:
+        path = os.path.join(DATA, item['name'])
+        if os.path.exists(path):
+            with open(path, 'rb') as f:
+                if hashlib.sha256(f.read()).hexdigest() == item['sha256']:
+                    continue
+        with urllib.request.urlopen(manifest['download'] + item['name'], timeout=120) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != item['sha256']:
+            raise RuntimeError(item['name'] + ': the downloaded file does not have the SHA-256 of the manifest')
+        with open(path, 'wb') as f:
+            f.write(data)
+    _downloaded = True
+    return DATA
+
+
 def rows(file_name):
     """Data rows of one contest file as dicts (blank lines ignored)."""
-    with open(os.path.join(DATA, file_name), encoding='utf-8-sig', newline='') as f:
+    with open(os.path.join(contest_folder(), file_name), encoding='utf-8-sig', newline='') as f:
         return [r for r in csv.DictReader(f) if any((v or '').strip() for v in r.values())]
 
 
 def row_counts():
-    """{file name: data rows} for every CSV file."""
-    return {name: len(rows(name)) for name in sorted(os.listdir(DATA)) if name.endswith('.csv')}
+    """{file name: data rows} for every file of the manifest."""
+    with open(MANIFEST, encoding='utf-8') as f:
+        names = [item['name'] for item in json.load(f)['files']]
+    return {name: len(rows(name)) for name in sorted(names)}
 
 
 def _day(text):
@@ -141,6 +178,79 @@ def supplier_totals(as_of):
         for k in ('delivered', 'late', 'early', 'onTime'):
             t[k] += s[k]
     return dict(t)
+
+
+def deliveries_by_day(as_of, supplier_name):
+    """{(arrival day 'YYYY-MM-DD', 'Late' | 'On time' | 'Early'): deliveries} of one supplier."""
+    day = _date(as_of)
+    names = {r['ID']: r['Name'] for r in rows('suppliers.csv')}
+    out = collections.Counter()
+    for r in rows('supplyShipments.csv'):
+        arrived = _time(r['DeliveryDate'])
+        if names.get(r['SupplierId']) != supplier_name or arrived is None or arrived.date() > day:
+            continue
+        requested = _time(r['RequestedDeliveryDate'])
+        hours = (arrived - requested).total_seconds() / 3600 if requested else 0
+        status = 'Late' if hours > LATE_HOURS else ('Early' if hours < -LATE_HOURS else 'On time')
+        out[(arrived.date().isoformat(), status)] += 1
+    return dict(out)
+
+
+def due_by_product(as_of, supplier_id):
+    """{part id: (units, value)} on the purchase orders of one supplier that are not Closed and are
+    requested for delivery 1 to 7 days after the as-of date."""
+    day = _date(as_of)
+    first, last = day + datetime.timedelta(days=1), day + datetime.timedelta(days=DUE_DAYS)
+    due = {po['ID'] for po in rows('purchaseOrders.csv')
+           if po['SupplierId'] == supplier_id and po['Status'] != 'Closed'
+           and first <= _day(po['RequestedDeliveryDate']) <= last}
+    units, value = collections.Counter(), collections.Counter()
+    for line in rows('purchaseOrderLines.csv'):
+        if line['OrderId'] in due:
+            units[line['ProductId']] += float(line['Quantity'])
+            value[line['ProductId']] += float(line['Value'])
+    return {p: (units[p], round(value[p], 2)) for p in units}
+
+
+# ---------------------------------------------------------------- the application's own dataset
+
+def capacity():
+    """Spare weekly capacity confirmed by the suppliers (data/capacity/productionCapacity.csv):
+    {(supplier id, part id): {uid, spare, lead, cost}}. A record's facility is the supplier's site."""
+    site = {r['PrimaryLocation']: r['ID'] for r in rows('suppliers.csv')}
+    out = {}
+    with open(CAPACITY, encoding='utf-8', newline='') as f:
+        for r in csv.DictReader(f):
+            out[(site[r['facilityId']], r['productId'])] = {
+                'uid': r['uid'], 'spare': float(r['bandwidth']), 'lead': float(r['leadTime']),
+                'cost': float(r['unitCost'])}
+    return out
+
+
+def backups(as_of):
+    """For every part due from a supplier in the next 7 days, the supplier to call if it cannot
+    confirm: another supplier with spare capacity for the part, a lead time of 7 days or less and
+    fewer than 20 % of its own deliveries late; the one that covers most of the units due, then the
+    one late least often, then the shortest lead time, the lowest price, the lowest id.
+    {(supplier id, part id): {supplierId, covers, spare, lead, cost} or None}."""
+    data = suppliers(as_of)
+    share = {s['id']: s['latePct'] for s in data}
+    offers = capacity()
+    out = {}
+    for s in data:
+        for part, units in s['items']:
+            best = None
+            for (other, p), offer in offers.items():
+                if p != part or other == s['id'] or offer['lead'] > BACKUP_LEAD_DAYS or share[other] >= CALL_SHARE:
+                    continue
+                covers = min(offer['spare'], units)
+                key = (-covers, share[other], offer['lead'], offer['cost'], other)
+                if best is None or key < best[0]:
+                    best = (key, other, offer, covers)
+            out[(s['id'], part)] = None if best is None else {
+                'supplierId': best[1], 'covers': best[3], 'spare': best[2]['spare'],
+                'lead': best[2]['lead'], 'cost': best[2]['cost']}
+    return out
 
 
 # ---------------------------------------------------------------- tile 2 and the stock line

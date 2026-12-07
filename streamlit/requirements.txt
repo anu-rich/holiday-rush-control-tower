@@ -1,0 +1,11 @@
+# Streamlit and the libraries it draws with, pinned so that every build gets the same versions.
+streamlit==1.45.1
+altair==5.5.0
+narwhals==1.40.0
+jsonschema==4.24.0
+pandas==2.2.3
+numpy==2.2.5
+pyarrow==20.0.0
+protobuf==6.30.2
+click==8.1.8
+tornado==6.4.2

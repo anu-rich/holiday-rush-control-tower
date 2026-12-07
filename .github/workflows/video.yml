@@ -1,0 +1,69 @@
+name: video
+
+# Demo video, started manually: on a fresh GitHub-hosted runner, install exactly as the README says, then
+# a browser script walks through Sam's Monday morning in the application's own pages with burned-in
+# captions (.github/scripts/video.py). The result is the artifact "demo-video": H.264 MP4,
+# 1280x720, no audio, under 5 minutes and 9 MB. Start it from the Actions tab (Run workflow), or from
+# the ci workflow's "video" input on a branch where this file is not yet on the default branch.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency:
+      group: video-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install, exactly as the README says
+        run: bash .github/scripts/readme-steps.sh install
+
+      - name: Browser and encoder
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          python3 -m venv "$RUNNER_TEMP/pw"
+          "$RUNNER_TEMP/pw/bin/pip" install --quiet playwright==1.49.1
+          "$RUNNER_TEMP/pw/bin/python" -m playwright install chromium
+
+      - name: Record Sam's Monday morning
+        run: |
+          mkdir -p "$RUNNER_TEMP/video"
+          "$RUNNER_TEMP/pw/bin/python" .github/scripts/video.py "$RUNNER_TEMP/video" 2>&1 | tee "$RUNNER_TEMP/video/captions.log"
+
+      - name: Upload the video
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-video
+          path: ${{ runner.temp }}/video/holiday-rush-control-tower-demo.mp4
+          retention-days: 30
+
+      - name: Upload the video's facts and captions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-info
+          path: |
+            ${{ runner.temp }}/video/video.json
+            ${{ runner.temp }}/video/captions.log
+            ${{ runner.temp }}/video/frames
+          retention-days: 30
+
+      - name: Collect container logs
+        if: failure()
+        run: bash .github/scripts/collect-logs.sh "$RUNNER_TEMP/logs"
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-logs-${{ github.run_number }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 7

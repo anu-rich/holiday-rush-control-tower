@@ -9,9 +9,9 @@ Class HRCT.Weather.Service Extends Ens.BusinessService
 
 Parameter ADAPTER = "Ens.InboundAdapter";
 
-/// auto (Open-Meteo, then the US National Weather Service, then the recorded forecast), open-meteo,
-/// nws or fixture.
-Property Source As %String(VALUELIST = ",auto,open-meteo,nws,fixture") [ InitialExpression = "auto" ];
+/// auto (Open-Meteo, then the US National Weather Service, then the recorded forecast replayed by the
+/// weather container), open-meteo, nws or recorded.
+Property Source As %String(VALUELIST = ",auto,open-meteo,nws,recorded") [ InitialExpression = "auto" ];
 
 Parameter SETTINGS = "Source:Basic";
 

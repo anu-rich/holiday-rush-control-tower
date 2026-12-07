@@ -4,9 +4,10 @@ Include %occInclude
 /// <ul>
 /// <li><method>Activate</method>: run by IPM after the module is compiled (and by the Docker installer
 /// if IPM cannot be installed). Copies the web, Python, KPI, model and data files, creates the web
-/// application, enables Analytics on the namespace's CSP application, loads the contest dataset,
-/// builds the cubes, loads the IRIS BI dashboard and schedules the as-of refresh task. Running it
-/// again is harmless.</li>
+/// application, enables Analytics on the namespace's CSP application, downloads the contest dataset
+/// (pinned commit, SHA-256 checked) and loads it with this application's own dataset, builds the
+/// cubes, loads the IRIS BI dashboard and schedules the as-of refresh task. Running it again is
+/// harmless.</li>
 /// <li><method>AfterStart</method>: run by the container each time it starts. Applies AS_OF_DATE,
 /// sets up the humidity pipeline through SCO's Data Model API and production, stores a first forecast,
 /// deploys the Business KPIs through SCO's Analytics API and lets SCO raise the action issues, then
@@ -19,7 +20,7 @@ Class HRCT.Setup
 
 Parameter APPNAME = "holiday-rush-control-tower";
 
-Parameter VERSION = "0.1.0";
+Parameter VERSION = "0.2.0";
 
 /// The web application with the status page (/ui/) and the REST API (/api/v1/).
 Parameter WEBAPP = "/hrct";
@@ -45,6 +46,13 @@ ClassMethod IPMState() As %DynamicObject
 	quit state
 }
 
+/// Address of the Streamlit supplier call page in the browser (STREAMLIT_PUBLIC_URL, set by
+/// docker-compose.yml), or "" when there is none.
+ClassMethod StreamlitUrl() As %String
+{
+	quit $zstrip($system.Util.GetEnviron("STREAMLIT_PUBLIC_URL"), "<>W")
+}
+
 /// Folder holding the installed web, python, kpi and data files: &lt;mgr&gt;/hrct/.
 ClassMethod Home() As %String
 {
@@ -64,9 +72,11 @@ ClassMethod Activate(root As %String = "", verbose As %Boolean = 1) As %Status
 		do ..Step("Files copied to "_..Home(), ..CopyFiles(root), verbose)
 		do ..Step("Web application "_..#WEBAPP, ..WebApplication(), verbose)
 		do ..Step("Analytics enabled on /csp/"_$zconvert($namespace, "L"), ..EnableAnalytics(), verbose)
-		set loadedNow = 0
+		set loadedNow = 0, dataset = ""
 		if verbose write "Transaction level: ", $tlevel, !
-		do ..Step("Contest dataset", ##class(HRCT.Data.Loader).Load(, .loadedNow, verbose), verbose)
+		do ..Step("Contest dataset downloaded to "_##class(HRCT.Data.Loader).ContestFolder(), ##class(HRCT.Data.Loader).Download(.dataset, verbose), verbose)
+		do ..Step("Contest dataset", ##class(HRCT.Data.Loader).Load(dataset, .loadedNow, verbose), verbose)
+		do ..Step("Own dataset: supplier capacity (data/capacity)", ##class(HRCT.Data.Loader).Load(..Home()_"data/capacity/", , verbose, "capacity"), verbose)
 		if loadedNow && $tlevel {
 			// zpm "load" runs this step inside a transaction. SCO's per-minute task synchronizes SCO's
 			// cubes over the new rows and can keep a cube locked until they are committed, so building
@@ -220,6 +230,8 @@ ClassMethod Verify() As %Status
 	// dataset
 	set state = ##class(HRCT.API.V1).DatasetState()
 	do ..Check("dataset loaded", state.loaded, state.rows_" of "_state.expected_" rows", .failed)
+	set own = ##class(HRCT.API.V1).DatasetState(, "capacity")
+	do ..Check("own dataset loaded", own.loaded, own.rows_" of "_own.expected_" rows", .failed)
 	// as-of cube versus SQL
 	set facts = "", sc = $$$OK
 	try {
@@ -239,7 +251,6 @@ ClassMethod Verify() As %Status
 		set rows = ##class(HRCT.Data.Loader).Count(table)
 		do ..Check("cube "_cube, (facts = rows) && (rows > 0), facts_" facts, "_rows_" rows in "_table_$select($$$ISERR(sc):" "_$system.Status.GetErrorText(sc), 1:""), .failed)
 	}
-	do ..Check("weather fixture", ##class(%File).Exists(..Home()_"data/weather/open-meteo-harrisburg.json"), "", .failed)
 	// Embedded Python
 	set version = ""
 	try { set version = ##class(HRCT.Py).Version() } catch ex { set version = ex.DisplayString() }
@@ -250,12 +261,13 @@ ClassMethod Verify() As %Status
 	quit $$$OK
 }
 
-/// Copy web/, python/, kpi/, data/contest/, data/weather/, model/, runtime/ and dfi/ from the source
-/// folder to <method>Home</method>.
+/// Copy web/, python/, kpi/, data/contest/ (the dataset manifest), data/capacity/ (the own dataset),
+/// model/, runtime/ and dfi/ from the source folder to <method>Home</method>. The weather recording
+/// is not copied: it is served from outside IRIS by the weather container.
 ClassMethod CopyFiles(root As %String) As %Status
 {
 	set home = ..Home()
-	for dir = "web", "python", "kpi", "data/contest", "data/weather", "model", "runtime", "dfi" {
+	for dir = "web", "python", "kpi", "data/contest", "data/capacity", "model", "runtime", "dfi" {
 		set from = ##class(%File).NormalizeDirectory(root_dir)
 		set to = ##class(%File).NormalizeDirectory(home_dir)
 		if (from = to) || '##class(%File).DirectoryExists(from) continue

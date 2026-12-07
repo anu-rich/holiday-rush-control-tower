@@ -63,6 +63,18 @@
       <dt>On time</dt><dd>the tile shows the share of deliveries that were not late (on time or early).</dd>
       <dt>Call today</dt><dd>a supplier that was late on 20 percent or more of its deliveries and has purchase orders that are not Closed
         with a requested delivery date 1 to 7 days after the as-of date. The line lists the two products with the most units due.</dd>
+      <dt>Backup</dt><dd>for every part due from a supplier, the supplier to call if it cannot confirm: another supplier that confirmed
+        spare weekly capacity for that part, delivers within 7 days and was late on less than 20 percent of its own deliveries; among
+        them the one that covers most of the units due, then the one late least often, then the shortest lead time and the lowest
+        price. The spare capacity is this application's own dataset (<code>data/capacity</code>, in SCO's object
+        <code>ProductionCapacity</code>; made up like the contest data, see how it was made in the README). The line names the two
+        backups that cover the most units; the supplier call page lists all of them.</dd>
+      <dt>Supplier call page</dt><dd>a Streamlit app (port 8501) that reads the IRIS BI cubes <code>HRCTSupplierRisk</code>,
+        <code>HRCTSupplierDelivery</code> (deliveries by arrival day against the requested time, on the as-of date),
+        <code>HRCTPurchaseOrderRisk</code> (purchase order lines by due window) and <code>HRCTSupplierCapacity</code> through the
+        IRIS BI REST API, shows the calls in order (<code>GET /hrct/api/v1/suppliers/{id}</code>) and closes the supplier's SCO issue
+        with the note. Its second page draws the IRIS BI dashboards saved in the namespace from their definitions: widgets fed
+        by pivot tables (<code>Data/PivotExecute</code>) or KPIs (<code>Data/KPIExecute</code>) as charts or tables.</dd>
     </dl>
 
     <h2 id="stock">Stock that expires within 21 days</h2>
@@ -97,8 +109,9 @@
     <h2 id="humidity">Damp air in the next 48 hours</h2>
     <dl>
       <dt>Forecast</dt><dd>hourly relative humidity at the distribution center (40.26407, -76.79541) from Open-Meteo; if it does not
-        answer, the US National Weather Service gridpoint forecast; if neither answers, a recorded Open-Meteo forecast shipped with the
-        application. A Data Integration service in SCO's production fetches it every hour and stores it as records of the custom
+        answer, the US National Weather Service gridpoint forecast; if neither answers, a recorded Open-Meteo forecast, which the
+        weather container of the installation replays over HTTP with Open-Meteo's API. Every forecast comes from outside IRIS.
+        A Data Integration service in SCO's production fetches it every hour and stores it as records of the custom
         object <code>HumidityReading</code>, which the application creates through SCO's Data Model API.</dd>
       <dt>Damp hour</dt><dd>85 percent relative humidity or more. The window is the 48 hours from the forecast's first hour.</dd>
       <dt>Issue</dt><dd>3 or more damp hours open one SCO issue for the event; it closes automatically when a later forecast drops below

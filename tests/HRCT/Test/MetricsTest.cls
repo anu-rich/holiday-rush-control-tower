@@ -33,6 +33,51 @@ Method TestSuppliers()
 	do $$$AssertEquals(calls, 2, "two suppliers to call")
 }
 
+/// Backups come from the own dataset (spare capacity in SCO's ProductionCapacity object); the values
+/// below are worked out from the dataset files (tests/py/oracle.py computes them independently).
+Method TestBackups()
+{
+	set data = ##class(HRCT.Metrics).Suppliers(..#ASOF)
+	do $$$AssertEquals(data.backupLeadDays, 7)
+	set golden = ..Find(data.suppliers, "SUP-0002")
+	set first = golden.items.%Get(0)
+	do $$$AssertEquals(first.productId, "PART004", "Gingerbread Cookies first")
+	do $$$AssertEquals(first.backup.supplierId, "SUP-0006", "Ribbon & Box Packaging covers the most of them")
+	do $$$AssertEquals(first.backup.covers, 950)
+	do $$$AssertEquals(first.backup.leadTimeDays, 2)
+	do $$$AssertEquals(first.backup.unitCost, 4.92)
+	set calls = golden.backupCalls
+	do $$$AssertEquals(calls.%Size(), 4, "four backup suppliers for Golden Oven Bakery's parts")
+	do $$$AssertEquals(calls.%Get(0).supplierId, "SUP-0001", "North Pole Confections covers the most units")
+	do $$$AssertEquals(calls.%Get(0).units, 3220)
+	do $$$AssertEquals(calls.%Get(0).parts, 5)
+	do $$$AssertEquals(calls.%Get(1).supplierId, "SUP-0006")
+	do $$$AssertEquals(calls.%Get(1).units, 3110)
+	do $$$AssertEquals(golden.noBackup.%Size(), 0, "every part due has a backup")
+	set iter = calls.%GetIterator()
+	while iter.%GetNext(.k, .call) {
+		do $$$AssertNotEquals(call.supplierId, "SUP-0005", "a supplier that is late itself is never a backup")
+	}
+	set prairie = ..Find(data.suppliers, "SUP-0005")
+	do $$$AssertEquals(prairie.backupCalls.%Get(0).supplierId, "SUP-0001")
+	do $$$AssertEquals(prairie.backupCalls.%Get(0).units, 3730)
+	set text = ##class(HRCT.Actions).BackupText(golden)
+	do $$$AssertEquals(text, "If they cannot confirm: North Pole Confections can cover 3,220 units of 5 parts within 2 days, Ribbon & Box Packaging 3,110 units of 5 parts.")
+}
+
+Method TestCallSheet()
+{
+	set sheet = ##class(HRCT.Actions).CallSheet("SUP-0002", ..#ASOF)
+	do $$$AssertTrue(sheet.decision.call, "Golden Oven Bakery gets a call")
+	do $$$AssertEquals(sheet.decision.steps.%Size(), 5, "call Golden Oven, then four backups")
+	do $$$AssertTrue(sheet.decision.steps.%Get(0) [ "confirm the 18 open purchase orders due Dec 12-18", sheet.decision.steps.%Get(0))
+	do $$$AssertTrue(sheet.decision.steps.%Get(1) [ "call North Pole Confections", sheet.decision.steps.%Get(1))
+	set quiet = ##class(HRCT.Actions).CallSheet("SUP-0006", ..#ASOF)
+	do $$$AssertNotTrue(quiet.decision.call, "Ribbon & Box Packaging is on time")
+	do $$$AssertEquals(quiet.decision.headline, "No call needed")
+	do $$$AssertEquals(##class(HRCT.Actions).CallSheet("NO-SUCH", ..#ASOF), "", "unknown supplier")
+}
+
 Method TestStock()
 {
 	set data = ##class(HRCT.Metrics).Stock(..#ASOF), b = data.bands
