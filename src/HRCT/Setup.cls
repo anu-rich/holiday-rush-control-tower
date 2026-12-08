@@ -20,7 +20,7 @@ Class HRCT.Setup
 
 Parameter APPNAME = "holiday-rush-control-tower";
 
-Parameter VERSION = "0.2.0";
+Parameter VERSION = "1.1.0";
 
 /// The web application with the status page (/ui/) and the REST API (/api/v1/).
 Parameter WEBAPP = "/hrct";
