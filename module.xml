@@ -13,6 +13,15 @@
       <Packaging>module</Packaging>
       <SourcesRoot>src</SourcesRoot>
       <Resource Name="HRCT.PKG"/>
+      <!-- Folders that HRCT.Setup.Activate copies from the module's folder: listed so that the IPM package carries them -->
+      <Resource Name="/web/"/>
+      <Resource Name="/python/"/>
+      <Resource Name="/kpi/"/>
+      <Resource Name="/data/contest/"/>
+      <Resource Name="/data/capacity/"/>
+      <Resource Name="/model/"/>
+      <Resource Name="/runtime/"/>
+      <Resource Name="/dfi/"/>
       <UnitTest Name="/tests" Package="HRCT.Test" Phase="test"/>
       <Invoke Class="HRCT.Setup" Method="Activate" Phase="Activate" When="After">
         <Arg>${root}</Arg>
