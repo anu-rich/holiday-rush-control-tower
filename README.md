@@ -264,7 +264,7 @@ and *Proof* says where to see it.
 | Business Intelligence Visualization |  |  |
 | Embedded Python | `HRCT.Weather.Forecast.Fetch` (the weather sources), `python/hrct_fetch.py` through `HRCT.Data.Loader.Fetch` (dataset download and SHA-256 check), `python/hrct_dataset.py` (dataset mapping) | + |
 | Docker Container Usage | `docker-compose.yml`, `Dockerfile`, `docker/`, `streamlit/Dockerfile`; the commands are in [Install](#install), and [Sam's Monday in 5 minutes](#sams-monday-in-5-minutes) walks through a warehouse task | + |
-| IPM Package Deployment |  |  |
+| IPM Package Deployment | `zpm "install holiday-rush-control-tower"` from the community IPM registry (version 1.1.0), then `do ##class(HRCT.Setup).AfterStart()`; installed into a fresh SCO container and checked by the `ipm-registry` workflow ([run 48264634537](https://github.com/anu-rich/holiday-rush-control-tower/actions/runs/48264634537)); see [IPM](#ipm) | + |
 | Online Demo |  |  |
 | Implement an InterSystems Community Idea | [DPI-I-710 Run IRIS BI from Streamlit](https://ideas.intersystems.com/ideas/DPI-I-710): `streamlit/`, http://localhost:8501/; see [Community Idea](#community-idea-run-iris-bi-from-streamlit) | + |
 | Find a Bug in Supply Chain Orchestrator | reported by this entry's author, each with steps to reproduce: first, [sco-bug-reports#39](https://github.com/intersystems-community/sco-bug-reports/issues/39) (one issue KPI on a cube without a listing makes SC_MasterTask fail on every run); second, [sco-bug-reports#46](https://github.com/intersystems-community/sco-bug-reports/issues/46) (an in-transit supply shipment past its committed time stays OnTime in SupplyShipmentCube) | + |
@@ -273,7 +273,7 @@ and *Proof* says where to see it.
 | Second Article on Developer Community |  |  |
 | Video | [demo of Sam's Monday morning on YouTube](https://youtu.be/uKiHLGF21xE), 2:38, recorded from the running application | + |
 
-Total: 19 points (Build Your Own Dataset 3, Embedded Python 3, Docker Container Usage 2, Implement an InterSystems Community Idea 4, Find a Bug in Supply Chain Orchestrator 3, Complete the Survey 1, Video 3).
+Total: 21 points (Build Your Own Dataset 3, Embedded Python 3, Docker Container Usage 2, IPM Package Deployment 2, Implement an InterSystems Community Idea 4, Find a Bug in Supply Chain Orchestrator 3, Complete the Survey 1, Video 3).
 
 ## Architecture
 
@@ -371,6 +371,15 @@ curl -u superuser:SYS http://localhost:52773/hrct/api/v1/today
 ```
 
 ### IPM
+
+Version 1.1.0 is on the community IPM registry (pm.community.intersystems.com). In the `SC` namespace of an SCO 2026.1 instance, with IPM installed in `%SYS` and `zpm "enable -community"` run in `SC`:
+
+```
+SC> zpm "install holiday-rush-control-tower"
+SC> do ##class(HRCT.Setup).AfterStart()
+```
+
+`AfterStart` is the work of the container start hook; it calls SCO's REST API, at `http://webgateway` as `superuser`/`SYS` unless `SCO_REST_BASE`, `SCO_API_USER` and `SCO_API_PASSWORD` say otherwise, so the predefined passwords must not be expired. The install step needs an SCO instance whose SC_Data holds no other data. The install step downloads the contest dataset from GitHub. The `ipm-registry` workflow does exactly this in a fresh SCO container and then runs the README's checks ([run 48264634537](https://github.com/anu-rich/holiday-rush-control-tower/actions/runs/48264634537)); `ipm-package` checks the package on every push.
 
 `module.xml` makes the application an IPM module (`holiday-rush-control-tower`): the classes in `src/`,
 the unit tests in `tests/`, and an install step (`HRCT.Setup.Activate`) that copies `web/`, `python/`,
