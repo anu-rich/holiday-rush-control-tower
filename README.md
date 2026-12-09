@@ -14,6 +14,7 @@ and closable as an issue in InterSystems Supply Chain Orchestrator (SCO).
 - SCO features in use: data model and Data API (plus an own dataset of supplier capacity in SCO's ProductionCapacity object), built-in and own IRIS BI cubes, 9 Business KPIs, Issue Management, a custom object fed by a Data Integration service, and an IRIS BI dashboard.
 - `docker compose up -d --build --wait` (downloads the contest dataset, pinned and checked), then open http://localhost:52773/hrct/ui/ (`superuser` / `SYS`) and http://localhost:8501/; numbers are fixed to 2026-12-11 and checked in CI against the raw CSV files.
 - Demo video (2:38, recorded automatically from the running application, captions, no voice-over): https://youtu.be/uKiHLGF21xE
+- Online demo, nothing to install and no login: https://holiday-rush.developer.iris-cloud.app/ (InterSystems Developer Cloud; a line closed there opens again by itself after 10 minutes).
 
 ## Contents
 
@@ -265,7 +266,7 @@ and *Proof* says where to see it.
 | Embedded Python | `HRCT.Weather.Forecast.Fetch` (the weather sources), `python/hrct_fetch.py` through `HRCT.Data.Loader.Fetch` (dataset download and SHA-256 check), `python/hrct_dataset.py` (dataset mapping) | + |
 | Docker Container Usage | `docker-compose.yml`, `Dockerfile`, `docker/`, `streamlit/Dockerfile`; the commands are in [Install](#install), and [Sam's Monday in 5 minutes](#sams-monday-in-5-minutes) walks through a warehouse task | + |
 | IPM Package Deployment | `zpm "install holiday-rush-control-tower"` from the community IPM registry (version 1.1.0), then `do ##class(HRCT.Setup).AfterStart()`; installed into a fresh SCO container and checked by the `ipm-registry` workflow ([run 48264634537](https://github.com/anu-rich/holiday-rush-control-tower/actions/runs/48264634537)); see [IPM](#ipm) | + |
-| Online Demo |  |  |
+| Online Demo | https://holiday-rush.developer.iris-cloud.app/ on InterSystems Developer Cloud, no login: Sam's page, the supplier call in Streamlit and the IRIS BI dashboard drawn live in Streamlit; closing a line with a note works, and the line opens again by itself after 10 minutes | + |
 | Implement an InterSystems Community Idea | [DPI-I-710 Run IRIS BI from Streamlit](https://ideas.intersystems.com/ideas/DPI-I-710): `streamlit/`, http://localhost:8501/; see [Community Idea](#community-idea-run-iris-bi-from-streamlit) | + |
 | Find a Bug in Supply Chain Orchestrator | reported by this entry's author, each with steps to reproduce: first, [sco-bug-reports#39](https://github.com/intersystems-community/sco-bug-reports/issues/39) (one issue KPI on a cube without a listing makes SC_MasterTask fail on every run); second, [sco-bug-reports#46](https://github.com/intersystems-community/sco-bug-reports/issues/46) (an in-transit supply shipment past its committed time stays OnTime in SupplyShipmentCube) | + |
 | Complete the Survey | the contest's participant questionnaire, answered for this project on 2026-12-09 | + |
@@ -273,7 +274,7 @@ and *Proof* says where to see it.
 | Second Article on Developer Community |  |  |
 | Video | [demo of Sam's Monday morning on YouTube](https://youtu.be/uKiHLGF21xE), 2:38, recorded from the running application | + |
 
-Total: 21 points (Build Your Own Dataset 3, Embedded Python 3, Docker Container Usage 2, IPM Package Deployment 2, Implement an InterSystems Community Idea 4, Find a Bug in Supply Chain Orchestrator 3, Complete the Survey 1, Video 3).
+Total: 23 points (Build Your Own Dataset 3, Embedded Python 3, Docker Container Usage 2, IPM Package Deployment 2, Online Demo 2, Implement an InterSystems Community Idea 4, Find a Bug in Supply Chain Orchestrator 3, Complete the Survey 1, Video 3).
 
 ## Architecture
 
