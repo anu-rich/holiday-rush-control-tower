@@ -268,12 +268,12 @@ and *Proof* says where to see it.
 | Online Demo |  |  |
 | Implement an InterSystems Community Idea | [DPI-I-710 Run IRIS BI from Streamlit](https://ideas.intersystems.com/ideas/DPI-I-710): `streamlit/`, http://localhost:8501/; see [Community Idea](#community-idea-run-iris-bi-from-streamlit) | + |
 | Find a Bug in Supply Chain Orchestrator | reported by this entry's author, each with steps to reproduce: first, [sco-bug-reports#39](https://github.com/intersystems-community/sco-bug-reports/issues/39) (one issue KPI on a cube without a listing makes SC_MasterTask fail on every run); second, [sco-bug-reports#46](https://github.com/intersystems-community/sco-bug-reports/issues/46) (an in-transit supply shipment past its committed time stays OnTime in SupplyShipmentCube) | + |
-| Complete the Survey |  |  |
+| Complete the Survey | the contest's participant questionnaire, answered for this project on 2026-12-09 | + |
 | First Article on Developer Community |  |  |
 | Second Article on Developer Community |  |  |
 | Video | [demo of Sam's Monday morning on YouTube](https://youtu.be/uKiHLGF21xE), 2:38, recorded from the running application | + |
 
-Total: 18 points (Build Your Own Dataset 3, Embedded Python 3, Docker Container Usage 2, Implement an InterSystems Community Idea 4, Find a Bug in Supply Chain Orchestrator 3, Video 3).
+Total: 19 points (Build Your Own Dataset 3, Embedded Python 3, Docker Container Usage 2, Implement an InterSystems Community Idea 4, Find a Bug in Supply Chain Orchestrator 3, Complete the Survey 1, Video 3).
 
 ## Architecture
 
