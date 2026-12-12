@@ -1,7 +1,7 @@
 /// IRIS BI cube over SCO's custom object HumidityReading (one fact per stored hour). Compiled when the
 /// container starts, after <class>HRCT.Weather.Setup</class> has created the custom object through
 /// SCO's Data Model API, and rebuilt after every forecast (<class>HRCT.Weather.Forecast</class>).
-/// The Window dimension marks the 48 hours that follow the latest forecast.
+/// The Window dimension marks the 72 hours that follow the forecast's first hour.
 Class HRCT.Cube.Humidity Extends %DeepSee.CubeDefinition [ DependsOn = HRCT.Weather.Forecast ]
 {
 

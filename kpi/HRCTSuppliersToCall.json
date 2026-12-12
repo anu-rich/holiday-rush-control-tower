@@ -1,7 +1,7 @@
 {
   "name": "HRCTSuppliersToCall",
   "label": "Suppliers to call today",
-  "description": "Supplier was more than 8 hours late on 20 percent or more of its deliveries and has purchase orders due within 7 days.",
+  "description": "Supplier is late on 20 percent or more of deliveries with orders due, or its overdue shipment holds up store orders.",
   "type": "DeepSee",
   "baseObject": "Supplier",
   "status": "Active",

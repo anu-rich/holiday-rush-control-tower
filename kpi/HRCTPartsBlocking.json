@@ -1,0 +1,28 @@
+{
+  "name": "HRCTPartsBlocking",
+  "label": "Parts that store orders wait for",
+  "description": "Store orders due by the next ship day cannot be packed: usable stock of this part is short.",
+  "type": "DeepSee",
+  "baseObject": "Product",
+  "status": "Active",
+  "watchingThreshold": 1,
+  "warningThreshold": 1,
+  "issueKpi": true,
+  "defaultIssueSeverity": 3,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HRCTBasketPlan",
+    "kpiMeasure": "%COUNT",
+    "valueType": "raw",
+    "kpiConditions": [
+      "[PackAction].[H1].[State].&[Open]"
+    ],
+    "kpiDimensions": [
+      {
+        "name": "part",
+        "label": "Part",
+        "cubeDimension": "[Product].[H1].[Name]"
+      }
+    ]
+  }
+}

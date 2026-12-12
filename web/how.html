@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>How the Control Tower computes</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <style>
     .doc { max-width: 52rem; padding-bottom: 3rem; }
@@ -32,18 +33,21 @@
       measure the same things inside SCO (SCO rounds percentage KPIs up to a whole percent).</p>
 
     <h2 id="lines">The "Today" list</h2>
-    <p>Each line is one issue in SCO's Issue Management, ranked by the money at stake. Four lines come from SCO Business KPIs with
-      issue generation switched on; each KPI runs on a small IRIS BI cube whose facts are the things to act on:</p>
+    <p>Each line is one issue in SCO's Issue Management. The list starts with what stops today's shipping; inside a group the
+      larger amount comes first, and every amount says what it is. Five kinds of lines come from SCO Business KPIs with issue
+      generation switched on; each KPI runs on a small IRIS BI cube whose facts are the things to act on:</p>
     <table>
-      <thead><tr><th>Line</th><th>Raised by</th><th>One issue per</th><th>Money at stake</th></tr></thead>
+      <thead><tr><th></th><th>Line</th><th>Raised by</th><th>One issue per</th><th>The amount</th></tr></thead>
       <tbody>
-        <tr><td>Stock to clear</td><td>KPI <code>HRCTStockToClear</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>purchase value of expired lots and lots too close to expiry</td></tr>
-        <tr><td>Call a supplier</td><td>KPI <code>HRCTSuppliersToCall</code> on cube <code>HRCTSupplierRisk</code></td><td>supplier</td><td>value of its open purchase orders due in the next 7 days</td></tr>
-        <tr><td>Chase late store orders</td><td>KPI <code>HRCTOrdersToChase</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>value of the late store orders</td></tr>
-        <tr><td>Raise a basket's plan</td><td>KPI <code>HRCTBasketsAbovePlan</code> on cube <code>HRCTBasketPlan</code></td><td>basket</td><td>units booked above plan, at the basket price</td></tr>
-        <tr><td>Damp air</td><td>an external-event issue created through SCO's Data API</td><td>forecast event</td><td>purchase value of cookies, candy and snacks that can still ship</td></tr>
+        <tr><td>1</td><td>Store orders wait for a part</td><td>KPI <code>HRCTPartsBlocking</code> on cube <code>HRCTBasketPlan</code></td><td>part</td><td>value of the store orders that wait for it</td></tr>
+        <tr><td>2</td><td>Pack and chase late store orders</td><td>KPI <code>HRCTOrdersToChase</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>value of the store orders past the committed delivery date</td></tr>
+        <tr><td>3</td><td>Call a supplier</td><td>KPI <code>HRCTSuppliersToCall</code> on cube <code>HRCTSupplierRisk</code></td><td>supplier</td><td>value of its open purchase orders due in the next 7 days</td></tr>
+        <tr><td>4</td><td>Damp air</td><td>an external-event issue created through SCO's Data API</td><td>damp spell</td><td>purchase value of the cookies, candy and snacks in the building that can still ship</td></tr>
+        <tr><td>5</td><td>Stock: ship first, then pull</td><td>KPI <code>HRCTStockToClear</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>already lost: purchase value of expired lots and lots too close to expiry</td></tr>
+        <tr><td>6</td><td>Raise a basket's plan</td><td>KPI <code>HRCTBasketsAbovePlan</code> on cube <code>HRCTBasketPlan</code></td><td>basket</td><td>units booked above plan, at the basket price</td></tr>
       </tbody>
     </table>
+    <p>In group 3 a supplier whose overdue shipment holds up store orders comes before the others.</p>
     <p>SCO's own per-minute task (<code>SC.Tasks.MasterTask</code>) raises an issue when a subject starts to qualify and closes it as
       "no longer valid" when it stops. Closing a line closes its SCO issue with your note as the comment
       (<code>POST /scbi/v1/closeissue</code>; SCO keeps it as the issue's resolution note) and records the note for the day, so the
@@ -54,15 +58,41 @@
       (uid <code>HRCT-</code>KPI<code>-</code>subject<code>-</code>date); SCO's task then keeps it open or closes it like its own.
       A line whose issue someone closed directly in SCO counts as handled, with SCO's resolution note.</p>
 
-    <h2 id="suppliers">Supplier on-time vs requested</h2>
+    <h2 id="packing">Store orders that cannot be packed</h2>
+    <dl>
+      <dt>Ship day</dt><dd>the next working day after the as-of date: Monday, December 14 for the snapshot of Friday, December 11.</dd>
+      <dt>Due</dt><dd>a store order with status Open or PartialShip, a committed ship date on or before the ship day, and something
+        left to ship: the quantity of an order line minus what its shipment lines say has been shipped.</dd>
+      <dt>What an order needs</dt><dd>the quantity left times the basket's recipe (<code>SC_Data.BOM</code>, alternates left out).</dd>
+      <dt>Usable stock</dt><dd>lots that still have more than 21 days left on the ship day.</dd>
+      <dt>Who gets the stock</dt><dd>orders are served by committed ship date, then requested delivery date, then order id. An order
+        gets all its parts or none; an order that cannot be packed takes nothing.</dd>
+      <dt>Missing</dt><dd>for a part that stops an order: what all orders due need of it, minus the usable stock.</dd>
+      <dt>The truck</dt><dd>shipments on the way (not delivered by the as-of date) that carry the part, the ones past their promised
+        (committed) arrival date first. The distance is the straight line from the shipment's last reported position to its
+        destination.</dd>
+      <dt>Who can deliver instead</dt><dd>a supplier from this application's own dataset of spare capacity that can deliver the part
+        by the ship day and was late on less than 20 percent of its own deliveries; suppliers of the overdue shipments are left out.
+        The price is its confirmed price per unit times the missing units.</dd>
+      <dt>In SCO</dt><dd>the issue KPI <code>HRCTPartsBlocking</code> raises one issue per part that store orders wait for.
+        <code>GET /hrct/api/v1/packing</code> returns the whole answer, with the orders that wait.</dd>
+    </dl>
+
+    <h2 id="suppliers">Supplier deliveries on time</h2>
     <dl>
       <dt>Delivered</dt><dd>a supply shipment with a delivery date on or before the as-of date.</dd>
-      <dt>Late</dt><dd>delivered more than 8 hours after the requested delivery time; early when more than 8 hours before. This is the
-        rule of SCO's built-in <code>SupplyShipmentCube</code> (dimension <code>actualVsRequestedDelivery</code>), which the KPI
-        <code>HRCTSupplierLatePct</code> uses directly. In this dataset every difference is a whole number of days.</dd>
-      <dt>On time</dt><dd>the tile shows the share of deliveries that were not late (on time or early).</dd>
-      <dt>Call today</dt><dd>a supplier that was late on 20 percent or more of its deliveries and has purchase orders that are not Closed
-        with a requested delivery date 1 to 7 days after the as-of date. The line lists the two products with the most units due.</dd>
+      <dt>Late</dt><dd>delivered more than 8 hours after a date; early when more than 8 hours before. This is the
+        rule of SCO's built-in <code>SupplyShipmentCube</code>. In this dataset every difference is a whole number of days.</dd>
+      <dt>Two dates</dt><dd>the <strong>promised</strong> date is the one the supplier committed to (SCO's dimension
+        <code>actualVsCommittedDelivery</code>, KPI <code>HRCTSupplierLatePromisedPct</code>); the date <strong>asked</strong> is the
+        one CrunchCo requested (<code>actualVsRequestedDelivery</code>, KPI <code>HRCTSupplierLatePct</code>). The tile's number is
+        the share of deliveries that were not late for the promised date. All six suppliers miss their own promise about equally
+        often (33 to 44 percent of deliveries), so the promise does not tell them apart; the date asked does, and the bars and the
+        20 percent rule below use it.</dd>
+      <dt>Call today</dt><dd>a supplier that was late for the date asked on 20 percent or more of its deliveries and has purchase
+        orders that are not Closed with a requested delivery date 1 to 7 days after the as-of date; or a supplier, whatever its
+        record, with an overdue shipment that carries a part store orders wait for (see above). The line lists the two products
+        with the most units due.</dd>
       <dt>Backup</dt><dd>for every part due from a supplier, the supplier to call if it cannot confirm: another supplier that confirmed
         spare weekly capacity for that part, delivers within 7 days and was late on less than 20 percent of its own deliveries; among
         them the one that covers most of the units due, then the one late least often, then the shortest lead time and the lowest
@@ -89,12 +119,14 @@
         the lots with more than 21 days left.</dd>
     </dl>
 
-    <h2 id="orders">Store orders past the committed date</h2>
+    <h2 id="orders">Late store orders</h2>
     <dl>
+      <dt>Pack today</dt><dd>store orders that are due (see "Store orders that cannot be packed"), past their committed ship date,
+        and covered by usable stock.</dd>
       <dt>Late store order</dt><dd>a sales order that is not Closed and whose committed delivery date is before the as-of date.</dd>
       <dt>In transit</dt><dd>it has a shipment that has not been delivered; the carrier is that shipment's carrier. "Past the carrier's
         ETA" counts shipments whose ETA is also before the as-of date.</dd>
-      <dt>Not shipped</dt><dd>no shipment yet: ship it today.</dd>
+      <dt>Not shipped</dt><dd>no shipment yet.</dd>
     </dl>
 
     <h2 id="plan">Revenue by basket vs demand plan</h2>
@@ -106,19 +138,23 @@
       <dt>Above plan</dt><dd>booked units exceed the plan: the planner should raise it, because parts are bought to plan.</dd>
     </dl>
 
-    <h2 id="humidity">Damp air in the next 48 hours</h2>
+    <h2 id="humidity">Damp air in the next 72 hours</h2>
     <dl>
-      <dt>Forecast</dt><dd>hourly relative humidity at the distribution center (40.26407, -76.79541) from Open-Meteo; if it does not
-        answer, the US National Weather Service gridpoint forecast; if neither answers, a recorded Open-Meteo forecast, which the
-        weather container of the installation replays over HTTP with Open-Meteo's API. Every forecast comes from outside IRIS.
-        A Data Integration service in SCO's production fetches it every hour and stores it as records of the custom
-        object <code>HumidityReading</code>, which the application creates through SCO's Data Model API.</dd>
-      <dt>Damp hour</dt><dd>85 percent relative humidity or more. The window is the 48 hours from the forecast's first hour.</dd>
-      <dt>Issue</dt><dd>3 or more damp hours open one SCO issue for the event; it closes automatically when a later forecast drops below
-        that.</dd>
+      <dt>Forecast</dt><dd>hourly relative humidity at the distribution center (40.26407, -76.79541). With a fixed as-of date it is
+        a recording: Open-Meteo's values for 9 to 16 December 2026, the days around the snapshot, which the weather container of
+        the installation replays over HTTP with Open-Meteo's API. The window starts on the evening of the as-of date (18:00 at the
+        warehouse); for another as-of date the recording is moved by whole days, and the tile says so. With the as-of setting
+        <code>today</code> (or <code>WEATHER_SOURCE=open-meteo</code>) the forecast is live: Open-Meteo, then the US National Weather
+        Service, then the recording. Every forecast comes from outside IRIS. A Data Integration service in SCO's production fetches
+        it every hour and stores it as records of the custom object <code>HumidityReading</code>, which the application creates
+        through SCO's Data Model API.</dd>
+      <dt>Damp hour</dt><dd>85 percent relative humidity or more. The window is the 72 hours from the forecast's first hour.
+        "Damp from" is the start of the first run of 3 or more damp hours.</dd>
+      <dt>Issue</dt><dd>3 or more damp hours open one SCO issue for the damp spell; it closes automatically when a later forecast
+        no longer shows it.</dd>
       <dt>Exposed goods</dt><dd>cookies, candy and snacks in lots that can still ship (more than 21 days left); lots already counted in
         "stock to clear" are not counted again. The forecast is outdoor air: dock doors and unheated zones follow it.</dd>
-      <dt>Time</dt><dd>the weather is real time and is not tied to the as-of date; the tile shows its source and when it was fetched.</dd>
+      <dt>Time</dt><dd>the tile shows where the window starts, the source, and for a live forecast when it was fetched.</dd>
       <dt>Data licence</dt><dd>Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a>, licensed under
         <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; the recorded forecast is Open-Meteo data too.
         US National Weather Service data is in the public domain.</dd>

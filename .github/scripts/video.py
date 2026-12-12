@@ -3,7 +3,7 @@
     python3 .github/scripts/video.py OUTPUT_DIR
 
 Needs Playwright with Chromium and ffmpeg. One browser tab walks through Sam's page, the Streamlit
-supplier call and the IRIS BI dashboard in Streamlit, closes the Golden Oven Bakery issue with a
+supplier call and the IRIS BI dashboard in Streamlit, closes the Cocoa Ridge Chocolatiers issue with a
 note and shows it handled. Captions are drawn over the page while it is recorded. Playwright's
 recording is then encoded as H.264 MP4, 1280x720, no audio, low frame rate; the script fails if the
 video is longer than 5 minutes or larger than 9 MB.
@@ -91,8 +91,8 @@ def warm_up(browser):
     server and its caches ready instead of showing a loading page."""
     context = browser.new_context(viewport=SIZE)
     page = context.new_page()
-    for url, ready in ((STREAMLIT + '/?supplier=SUP-0002', 'Whom to call'),
-                       (STREAMLIT + '/dashboards', 'Humidity in the next 48 hours')):
+    for url, ready in ((STREAMLIT + '/?supplier=SUP-0003', 'Whom to call'),
+                       (STREAMLIT + '/dashboards', 'Humidity in the next 72 hours')):
         page.goto(url, wait_until='domcontentloaded')
         page.get_by_text(ready).first.wait_for(timeout=180000)
         page.wait_for_timeout(3000)
@@ -114,27 +114,25 @@ def record(out):
 
         # 1. Sam's page
         film.goto(BASE + '/hrct/ui/', page.locator('#lines li'))
-        film.caption('Recorded automatically in CI from the running application. No voice-over.', 6)
-        film.caption('Monday morning at the CrunchCo Distribution Center. Sam asks: what needs action first?', 6)
-        film.caption('Five tiles answer "how are we doing?" for Friday, Dec 11: suppliers, expiring stock, late store orders, revenue against plan, damp air.', 9)
-        film.show(page.locator('#h-today'), '"Today" ranks what to do by the money at stake. Every line is an issue in Supply Chain Orchestrator.', 7)
-        golden = page.locator('li.line', has_text='Call Golden Oven Bakery')
-        film.show(golden, 'Sam checks the supplier line: Golden Oven Bakery was late on 106 of 292 deliveries, and 18 orders are due Dec 12-18.', 8, 'center')
-        film.caption('Its backups come from the supplier capacity dataset: who could cover the parts if Golden Oven cannot.', 8)
+        film.caption('23 of the 140 store orders due by Monday cannot be packed: 50 candy canes are missing.', 8)
+        film.caption('Sam, the warehouse manager, sees it in the first sentence, with the truck that has not come and who can deliver instead.', 9)
+        film.caption('Five figures for Friday, Dec 11: suppliers, expiring stock, the orders due, revenue against plan, damp air.', 8)
+        film.show(page.locator('#h-today'), '"Today" starts with what stops today\'s baskets. Every line is an issue in Supply Chain Orchestrator.', 7)
+        blocked = page.locator('li.line', has_text='store orders wait for')
+        film.show(blocked, 'Line 1: the truck with 440 candy canes was promised for Dec 9 and is 55 km away. North Pole Confections could send 50 in two days.', 10, 'center')
 
         # 2. The supplier call in Streamlit
-        golden.locator('a.call-link').click()
+        blocked.locator('a.call-link').click()
         page.get_by_text('Whom to call').first.wait_for(timeout=180000)
         film.wait(1.5)
-        film.caption('The supplier call page: IRIS BI cubes read live through the IRIS BI REST API, in Streamlit.', 8)
-        film.show(page.get_by_text('Late deliveries').first, 'Sam checks the late deliveries by arrival day, and the orders at stake by part.', 8)
-        film.show(page.get_by_text('Who can cover the parts due').first, 'Who can cover each part: spare capacity, lead time and price from the other suppliers.', 8)
-        film.show(page.get_by_text('Whom to call').first, 'The decision: call Golden Oven Bakery now; if they cannot confirm, North Pole Confections, then Ribbon & Box Packaging.', 9)
+        film.caption('The supplier call for Cocoa Ridge Chocolatiers: IRIS BI cubes read live through the IRIS BI REST API, in Streamlit.', 8)
+        film.show(page.get_by_text('Late deliveries').first, 'Its record is good: one delivery in ten was late. Today the call is about one truck.', 8)
+        film.show(page.get_by_text('Whom to call').first, 'The decision: call Cocoa Ridge about the truck now; if it will not arrive by Monday, call North Pole Confections.', 10)
         note = page.locator('textarea').first
         film.show(note, 'Sam writes down what was agreed and closes the SCO issue with this note.', 1, 'center')
         note.click()
         page.keyboard.press('End')
-        page.keyboard.type(' Golden Oven confirms 12 orders for Dec 14; 6 move to North Pole Confections.', delay=35)
+        page.keyboard.type(' The truck arrives Saturday at 10:00; no order with North Pole needed.', delay=35)
         page.keyboard.press('Control+Enter')
         film.wait(2)
         page.get_by_role('button', name='Close the SCO issue with this note').click()
@@ -146,10 +144,10 @@ def record(out):
         handled = page.locator('#handled-box')
         handled.wait_for(state='visible', timeout=60000)
         handled.locator('summary').click()
-        film.show(handled, 'Back on Sam\'s page, Golden Oven Bakery has moved to "Handled today", with the note.', 8, 'center')
+        film.show(handled, 'Back on Sam\'s page, the call to Cocoa Ridge has moved to "Handled today", with the note.', 8, 'center')
 
         # 4. The IRIS BI dashboard in Streamlit, with its filter control
-        film.goto(STREAMLIT + '/dashboards', page.get_by_text('Humidity in the next 48 hours'))
+        film.goto(STREAMLIT + '/dashboards', page.get_by_text('Humidity in the next 72 hours'))
         film.wait(2)
         film.caption('The IRIS BI dashboard, drawn in Streamlit from its own definition through the same REST API.', 9)
         film.show(page.get_by_text('Late store orders by store and carrier').first,
@@ -158,7 +156,8 @@ def record(out):
         box.locator('[data-baseweb="select"]').first.click()
         page.get_by_role('option', name='UPS', exact=True).click()
         film.wait(8)
-        film.caption('Sam\'s decision this Monday: call Golden Oven Bakery first; North Pole Confections and Ribbon & Box Packaging are the backups.', 9)
+        film.caption('Sam\'s first call: Cocoa Ridge, about the candy canes. Then Golden Oven Bakery and Prairie Crunch Snacks, about next week.', 9)
+        film.caption('Recorded automatically from the running application; captions instead of a voice.', 6)
         film.caption('', 1)
         video = page.video.path()
         context.close()

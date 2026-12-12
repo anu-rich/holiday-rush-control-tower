@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Holiday Rush Control Tower</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -22,6 +23,11 @@
   </header>
 
   <main class="wrap">
+    <section class="headline" id="headline-box" aria-labelledby="headline" hidden>
+      <h2 id="headline"></h2>
+      <p id="headline-detail"></p>
+    </section>
+
     <section aria-labelledby="h-tiles">
       <h2 id="h-tiles" class="visually-hidden">The warehouse at a glance</h2>
       <div class="tiles" id="tiles" aria-busy="true"></div>
@@ -42,8 +48,8 @@
 
   <footer class="wrap foot">
     <p>Every line is an issue in InterSystems Supply Chain Orchestrator (SCO). Closing a line closes the issue, with your note as its comment.
-      Stock is valued at each part's purchase price and baskets at their selling price, both taken from the dataset's own orders.
-      Tiles show this application's exact figures; under each one is the SCO Business KPI that measures the same thing.</p>
+      Stock is valued at each part's purchase price and store orders at the baskets' selling price, both taken from the dataset's own orders.
+      Tiles show this application's exact figures; under each one is an SCO Business KPI on the same data.</p>
     <p id="error" class="error" role="alert" hidden></p>
   </footer>
 

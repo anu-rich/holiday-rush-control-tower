@@ -14,7 +14,8 @@ Class HRCT.Metrics
 /// more than this many hours before (the rule of SCO's SupplyShipmentCube).
 Parameter LATEHOURS = 8;
 
-/// A supplier gets a call when this share of its deliveries or more was late and orders are due.
+/// A supplier gets a call when this share of its deliveries or more was late and orders are due
+/// (or when one of its overdue shipments carries a part that store orders wait for).
 Parameter CALLSHARE = 0.2;
 
 /// Purchase orders count as due when their requested delivery date is 1 to DUEDAYS days after the as-of date.
@@ -146,7 +147,7 @@ ClassMethod LoadMap(map As %String) [ Private ]
 	}
 }
 
-/// A summary method's result (Suppliers, Stock, StoreOrders, Baskets, Sites), reused for a few
+/// A summary method's result (Suppliers, Stock, StoreOrders, Baskets, Sites, Packing), reused for a few
 /// seconds within one process so that a cube build does not repeat the same queries per fact.
 ClassMethod Cached(method As %String, asOf As %String = "") As %DynamicObject
 {
@@ -180,14 +181,21 @@ $select(+whole = 0:0, 1:+$normalize((part * 100) / whole, 2))
 
 // ------------------------------------------------------------------ tile 1: suppliers
 
-/// Delivery performance of every supplier (deliveries up to the as-of date), its purchase orders
-/// due in the next DUEDAYS days and, for each part due, the supplier to call if it cannot confirm
-/// them (<method>Backup</method>, from the spare capacity in this application's own dataset):
+/// Delivery performance of every supplier (deliveries up to the as-of date) against the date that was
+/// requested and against the date the supplier promised, its purchase orders due in the next DUEDAYS
+/// days and, for each part due, the supplier to call if it cannot confirm them
+/// (<method>Backup</method>, from the spare capacity in this application's own dataset), and its
+/// overdue shipments that carry a part store orders wait for (<method>Packing</method>):
 /// {asOf, lateHours, callShare, backupLeadDays, dueFrom, dueTo, delivered, late, early, onTime,
-/// latePct, onTimePct, suppliers: [{id, name, delivered, late, early, onTime, latePct, band,
-/// dueOrders, dueValue, dueUnits, items: [{productId, name, units, backup}], backupCalls:
-/// [{supplierId, name, units, parts, leadTimeDays, latePct, items}], noBackup: [{productId, name,
-/// units}], call}]}.
+/// latePct, onTimePct, latePromised, latePromisedPct, promisedOnTimePct, suppliers: [{id, name,
+/// delivered, late, early, onTime, latePct, onTimePct, latePromised, latePromisedPct,
+/// promisedOnTimePct, band, dueOrders, dueValue, dueUnits, items: [{productId, name, units, backup}],
+/// backupCalls: [{supplierId, name, units, parts, leadTimeDays, latePct, onTimePct,
+/// promisedOnTimePct, items}], noBackup: [{productId, name, units}], blocking: [{uid, short,
+/// productId, name, units, promised, daysOverdue, km, miles, orders, missing, value, shipDay,
+/// shipDayName, backup}], blockedOrders, callLate, call}]}. A supplier gets a call (call) when it
+/// was late against the requested date on CALLSHARE of its deliveries or more and has orders due
+/// (callLate), or when it has such an overdue shipment.
 ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 {
 	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
@@ -231,7 +239,26 @@ ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 		set names(id) = rs.%Get("name"), share(id) = $select(delivered:$get(s(id, "late")) / delivered, 1:0)
 	}
 	do ..Capacity(.offers)
-	set (tDelivered, tLate, tEarly, tOnTime) = 0, id = ""
+	// deliveries against the date the supplier promised
+	do ..LateShares(today, , , .kept, .latePromised)
+	// overdue shipments that carry a part store orders wait for
+	set packing = ..Cached("Packing", asOf), iter = packing.parts.%GetIterator()
+	while iter.%GetNext(.k, .part) {
+		set ships = part.shipments.%GetIterator()
+		while ships.%GetNext(.j, .ship) {
+			if ('ship.overdue) || (ship.supplierId = "") continue
+			set hold = {"uid":(ship.uid), "short":(ship.short), "productId":(part.productId), "name":(part.name), "units":(ship.units),
+				"promised":(ship.promised), "daysOverdue":(ship.daysOverdue), "km":(ship.km), "miles":(ship.miles),
+				"orders":(part.orders), "missing":(part.missing), "value":(part.value),
+				"shipDay":(packing.shipDay), "shipDayName":(packing.shipDayName), "backup":(part.backup)}
+			if ship.km = "" do hold.%Set("km", "", "null"), hold.%Set("miles", "", "null")
+			if '$isobject(part.backup) do hold.%Set("backup", "", "null")
+			set supplier = ship.supplierId
+			set held(supplier, $increment(held(supplier))) = hold
+			if part.orders > $get(heldOrders(supplier)) set heldOrders(supplier) = part.orders
+		}
+	}
+	set (tDelivered, tLate, tEarly, tOnTime, tLatePromised) = 0, id = ""
 	for {
 		set id = $order(names(id))
 		quit:id=""
@@ -273,15 +300,31 @@ ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 			"latePct":(..Pct(late, delivered)),
 			"band":(..Band(share(id))),
 			"dueOrders":(dueOrders), "dueValue":(..Money($get(s(id, "dueValue")))), "dueUnits":(+$get(s(id, "dueUnits"))),
-			"items":(list), "backupCalls":(..Calls(.calls, .names, .share)), "noBackup":(none)
+			"items":(list), "backupCalls":(..Calls(.calls, .names, .share, .kept)), "noBackup":(none)
 		}
-		do entry.%Set("call", (share(id) >= ..#CALLSHARE) && (dueOrders > 0), "boolean")
+		set promisedLate = +$get(latePromised(id))
+		set entry.onTimePct = ..Pct(delivered - late, delivered)
+		set entry.latePromised = promisedLate, entry.latePromisedPct = ..Pct(promisedLate, delivered)
+		set entry.promisedOnTimePct = ..Pct(delivered - promisedLate, delivered)
+		set blocking = [], n = ""
+		for {
+			set n = $order(held(id, n), 1, hold)
+			quit:n=""
+			do blocking.%Push(hold)
+		}
+		set entry.blocking = blocking, entry.blockedOrders = +$get(heldOrders(id))
+		set callLate = ((share(id) >= ..#CALLSHARE) && (dueOrders > 0))
+		do entry.%Set("callLate", callLate, "boolean")
+		do entry.%Set("call", (callLate || (blocking.%Size() > 0)), "boolean")
 		do result.suppliers.%Push(entry)
 		set tDelivered = tDelivered + delivered, tLate = tLate + late, tEarly = tEarly + early, tOnTime = tOnTime + onTime
+		set tLatePromised = tLatePromised + promisedLate
 	}
 	set result.delivered = tDelivered, result.late = tLate, result.early = tEarly, result.onTime = tOnTime
 	set result.latePct = ..Pct(tLate, tDelivered)
 	set result.onTimePct = ..Pct(tDelivered - tLate, tDelivered)
+	set result.latePromised = tLatePromised, result.latePromisedPct = ..Pct(tLatePromised, tDelivered)
+	set result.promisedOnTimePct = ..Pct(tDelivered - tLatePromised, tDelivered)
 	quit result
 }
 
@@ -324,17 +367,19 @@ ClassMethod Capacity(Output offers)
 
 /// The supplier to call for <var>units</var> of part <var>p</var> if <var>supplier</var> cannot
 /// confirm them: another supplier that confirmed spare capacity for the part, delivers within
-/// BACKUPLEADDAYS days and was late on less than CALLSHARE of its own deliveries; among them the one
-/// that covers most of the units, then the one late least often, then the shortest lead time, the
-/// lowest price and the lowest id. Returns {supplierId, name, covers, spareUnits, leadTimeDays,
-/// unitCost, premiumPct, latePct, capacityUid} or "" when no supplier qualifies.
-ClassMethod Backup(p As %String, units As %Numeric, supplier As %String, ByRef offers, ByRef share, ByRef names, price As %Numeric = 0) As %DynamicObject [ Private ]
+/// <var>maxLead</var> days (BACKUPLEADDAYS when not given) and was late on less than CALLSHARE of its
+/// own deliveries; among them the one that covers most of the units, then the one late least often,
+/// then the shortest lead time, the lowest price and the lowest id. Suppliers that are subscripts of
+/// <var>excluded</var> are left out too. Returns {supplierId, name, covers, spareUnits,
+/// leadTimeDays, unitCost, premiumPct, latePct, capacityUid} or "" when no supplier qualifies.
+ClassMethod Backup(p As %String, units As %Numeric, supplier As %String, ByRef offers, ByRef share, ByRef names, price As %Numeric = 0, maxLead As %String = "", ByRef excluded) As %DynamicObject [ Private ]
 {
+	if maxLead = "" set maxLead = ..#BACKUPLEADDAYS
 	set (best, bestKey) = "", other = ""
 	for {
 		set other = $order(offers(p, other), 1, offer)
 		quit:other=""
-		if (other = supplier) || ($listget(offer, 2) > ..#BACKUPLEADDAYS) || ($get(share(other), 1) >= ..#CALLSHARE) continue
+		if (other = supplier) || $data(excluded(other)) || ($listget(offer, 2) > maxLead) || ($get(share(other), 1) >= ..#CALLSHARE) continue
 		set covers = $select($listget(offer, 1) < units:$listget(offer, 1), 1:units)
 		set key = $listbuild(-covers, $get(share(other)), $listget(offer, 2), $listget(offer, 3), other)
 		if (best = "") || ..Before(key, bestKey) set best = other, bestKey = key
@@ -361,8 +406,9 @@ ClassMethod Before(a As %List, b As %List) As %Boolean [ Private ]
 }
 
 /// The backup suppliers of one supplier's parts, most units first: [{supplierId, name, units,
-/// parts, leadTimeDays, latePct, items: [{productId, name, covers, units}]}].
-ClassMethod Calls(ByRef calls, ByRef names, ByRef share) As %DynamicArray [ Private ]
+/// parts, leadTimeDays, latePct, onTimePct, promisedOnTimePct, items: [{productId, name, covers,
+/// units}]}]. <var>kept</var>(supplier) is the share of deliveries that kept the promised date.
+ClassMethod Calls(ByRef calls, ByRef names, ByRef share, ByRef kept) As %DynamicArray [ Private ]
 {
 	set b = ""
 	for {
@@ -385,10 +431,354 @@ ClassMethod Calls(ByRef calls, ByRef names, ByRef share) As %DynamicArray [ Priv
 				do items.%Push(item)
 			}
 			do list.%Push({"supplierId":(b), "name":($get(names(b))), "units":(-k), "parts":(+$get(calls(b, "parts"))),
-				"leadTimeDays":(+$get(calls(b, "lead"))), "latePct":(..Pct($get(share(b)), 1)), "items":(items)})
+				"leadTimeDays":(+$get(calls(b, "lead"))), "latePct":(..Pct($get(share(b)), 1)),
+				"onTimePct":(..Pct(1 - $get(share(b)), 1)), "promisedOnTimePct":(+$get(kept(b))), "items":(items)})
 		}
 	}
 	quit list
+}
+
+// ------------------------------------------------------------------ store orders that cannot be packed
+
+/// The next working day after a $HOROLOG day: Saturday and Sunday are skipped.
+ClassMethod ShipDay(today As %Integer) As %Integer
+{
+	set day = today + 1
+	for {
+		set weekday = $zdate(day, 10)
+		quit:(weekday'=0)&&(weekday'=6)
+		set day = day + 1
+	}
+	quit day
+}
+
+/// "Monday" for a $HOROLOG day.
+ClassMethod DayName(day As %Integer) As %String [ CodeMode = expression ]
+{
+$piece("Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday", ",", $zdate(day, 10) + 1)
+}
+
+/// Great-circle distance in km between two points given as "latitude,longitude", or "" when one of
+/// them is missing.
+ClassMethod Km(a As %String, b As %String) As %String
+{
+	if ($length(a, ",") '= 2) || ($length(b, ",") '= 2) quit ""
+	set rad = $zpi / 180
+	set lat1 = $zstrip($piece(a, ",", 1), "<>W") * rad, lon1 = $zstrip($piece(a, ",", 2), "<>W") * rad
+	set lat2 = $zstrip($piece(b, ",", 1), "<>W") * rad, lon2 = $zstrip($piece(b, ",", 2), "<>W") * rad
+	set h = ($zsin((lat2 - lat1) / 2) ** 2) + ($zcos(lat1) * $zcos(lat2) * ($zsin((lon2 - lon1) / 2) ** 2))
+	if h > 1 set h = 1
+	quit 2 * 6371.0088 * $zarcsin($zsqr(h))
+}
+
+/// Every supplier's name, the share of its deliveries (up to the day <var>today</var>) that arrived
+/// more than LATEHOURS after the requested time (0 to 1), the percentage that kept the promised
+/// (committed) time by the same rule, and the number that did not.
+ClassMethod LateShares(today As %Integer, Output share, Output names, Output kept, Output latePromised) [ Private ]
+{
+	kill share, names, kept, latePromised
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT supplierId, actualTimeOfArrival, requestedTimeOfArrival, committedTimeOfArrival FROM SC_Data.SupplyShipment WHERE actualTimeOfArrival IS NOT NULL")
+	while rs.%Next() {
+		set id = rs.%Get("supplierId"), arrived = rs.%Get("actualTimeOfArrival")
+		set day = ##class(HRCT.Util.SQL).Day(arrived)
+		if (id = "") || (day = "") || (day > today) continue
+		set count(id) = $get(count(id)) + 1
+		set hours = ##class(HRCT.Util.SQL).Hours(rs.%Get("requestedTimeOfArrival"), arrived)
+		if (hours '= "") && (hours > ..#LATEHOURS) set late(id) = $get(late(id)) + 1
+		set hours = ##class(HRCT.Util.SQL).Hours(rs.%Get("committedTimeOfArrival"), arrived)
+		if (hours '= "") && (hours > ..#LATEHOURS) set latePromised(id) = $get(latePromised(id)) + 1
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name FROM SC_Data.Supplier")
+	while rs.%Next() {
+		set id = rs.%Get("uid")
+		if id = "" continue
+		set n = +$get(count(id))
+		set names(id) = rs.%Get("name"), share(id) = $select(n:$get(late(id)) / n, 1:0)
+		set kept(id) = ..Pct(n - $get(latePromised(id)), n)
+	}
+}
+
+/// Serve the orders <var>order</var>(1..n) in that order from <var>stock</var>(part): an order gets
+/// all the parts it needs (<var>need</var>(order, part)) or none, and an order that gets none takes
+/// nothing. Returns <var>packed</var>(order) for the orders served and <var>short</var>(order, part)
+/// for the parts the others were short of.
+ClassMethod Allocate(ByRef order, ByRef need, ByRef stock, Output packed, Output short) [ Private ]
+{
+	kill packed, short
+	merge left = stock
+	for i = 1:1:+$get(order) {
+		set o = order(i), ok = 1, c = ""
+		for {
+			set c = $order(need(o, c), 1, units)
+			quit:c=""
+			if +$get(left(c)) < units set ok = 0, short(o, c) = ""
+		}
+		if 'ok continue
+		set c = ""
+		for {
+			set c = $order(need(o, c), 1, units)
+			quit:c=""
+			set left(c) = left(c) - units
+		}
+		set packed(o) = 1
+	}
+}
+
+/// Which store orders can be packed, and which part stops the others (the contest's "baskets can't
+/// be packed"). The ship day is the next working day after the as-of date. A store order is due
+/// when its status is Open or PartialShip, its committed ship date is on or before the ship day and
+/// something is left to ship (line quantity minus the quantity shipped for that line). It needs the
+/// quantity left times the basket's recipe (SC_Data.BOM without alternates). A lot can be used when
+/// it expires more than the ship window (21 days) after the ship day. Orders are served by committed
+/// ship date, requested delivery date and id, and an order gets all its parts or none.
+/// <p>For every part that stops an order: the units usable, needed by all orders due and missing;
+/// the shipments on the way that carry it, overdue against the promised date first, with the
+/// distance from their last position to their destination; and the supplier that can deliver the
+/// missing units by the ship day (<method>Backup</method>, own dataset), leaving out the suppliers
+/// of the overdue shipments.</p>
+/// {asOf, shipDay, shipDayName, shipWindowDays, due, dueValue, packable, packableValue, blocked,
+/// blockedValue, packableWithMissing, late: {orders, value, packable} (due orders past their
+/// committed ship date), stores, blockedFrom, blockedTo, parts: [{productId, name, usable, needed,
+/// missing, orders, value, shipments: [{uid, short, supplierId, supplierName, units, promised, eta,
+/// overdue, daysOverdue, km, miles}], backup}], blockedOrders: [{orderId, customerId, customer,
+/// committedShipDate, value, parts}]}.
+ClassMethod Packing(asOf As %String = "") As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
+	set shipDay = ..ShipDay(today), window = ##class(HRCT.AsOf).ShipWindowDays()
+	do ..Products(.info, .cost)
+	// lots that can still ship on the ship day
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT productId, quantity, expirationDate FROM SC_Data.ProductInventory WHERE quantity > 0")
+	while rs.%Next() {
+		set p = rs.%Get("productId"), day = ##class(HRCT.Util.SQL).Day(rs.%Get("expirationDate"))
+		if (p = "") || (day = "") || ((day - shipDay) <= window) continue
+		set usable(p) = $get(usable(p)) + rs.%Get("quantity")
+	}
+	// recipes
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT productId, itemId, quantity, isAlternate FROM SC_Data.BOM")
+	while rs.%Next() {
+		set p = rs.%Get("productId"), c = rs.%Get("itemId")
+		if (p = "") || (c = "") || (+rs.%Get("isAlternate") = 1) continue
+		set recipe(p, c) = $get(recipe(p, c)) + rs.%Get("quantity")
+	}
+	// what has left already, per order line
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT salesOrderLineId, quantityShipped FROM SC_Data.SalesShipmentLine")
+	while rs.%Next() {
+		set line = rs.%Get("salesOrderLineId")
+		if line '= "" set shipped(line) = $get(shipped(line)) + rs.%Get("quantityShipped")
+	}
+	// orders due and what each still needs
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, customerId, committedShipDate, requestedDeliveryDate FROM SC_Data.SalesOrder WHERE orderStatus IN ('Open', 'PartialShip')")
+	while rs.%Next() {
+		set o = rs.%Get("uid"), committed = ##class(HRCT.Util.SQL).Day(rs.%Get("committedShipDate"))
+		if (o = "") || (committed = "") || (committed > shipDay) continue
+		set due(o) = $listbuild(committed, +##class(HRCT.Util.SQL).Day(rs.%Get("requestedDeliveryDate")), rs.%Get("customerId"))
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, salesOrderId, productId, quantity, ""value"" AS amount FROM SC_Data.SalesOrderLine")
+	while rs.%Next() {
+		set o = rs.%Get("salesOrderId"), p = rs.%Get("productId"), line = rs.%Get("uid"), quantity = +rs.%Get("quantity")
+		if (o = "") || (p = "") || (quantity <= 0) continue
+		if '$data(due(o)) continue
+		set left = quantity - $select(line = "":0, 1:+$get(shipped(line)))
+		if left <= 0 continue
+		set value(o) = $get(value(o)) + ((rs.%Get("amount") / quantity) * left)
+		if $data(recipe(p)) {
+			set c = ""
+			for {
+				set c = $order(recipe(p, c), 1, units)
+				quit:c=""
+				set need(o, c) = $get(need(o, c)) + (units * left)
+			}
+		} else {
+			set need(o, p) = $get(need(o, p)) + left
+		}
+	}
+	// the order in which they are served
+	set o = ""
+	for {
+		set o = $order(need(o))
+		quit:o=""
+		set seq($listget(due(o), 1), $listget(due(o), 2), o) = ""
+	}
+	set order = 0, a = ""
+	for {
+		set a = $order(seq(a))
+		quit:a=""
+		set b = ""
+		for {
+			set b = $order(seq(a, b))
+			quit:b=""
+			set o = ""
+			for {
+				set o = $order(seq(a, b, o))
+				quit:o=""
+				set order = order + 1, order(order) = o
+			}
+		}
+	}
+	do ..Allocate(.order, .need, .usable, .packed, .short)
+	set (dueValue, packable, packableValue, blocked, blockedValue, late, lateValue, latePackable) = 0
+	set (firstBlocked, lastBlocked) = "", blockedOrders = []
+	for i = 1:1:order {
+		set o = order(i), committed = $listget(due(o), 1), v = +$get(value(o)), isLate = (committed < today)
+		set dueValue = dueValue + v
+		if isLate set late = late + 1, lateValue = lateValue + v
+		set c = ""
+		for {
+			set c = $order(need(o, c), 1, units)
+			quit:c=""
+			set needed(c) = $get(needed(c)) + units
+		}
+		if $data(packed(o)) {
+			set packable = packable + 1, packableValue = packableValue + v
+			if isLate set latePackable = latePackable + 1
+			continue
+		}
+		set blocked = blocked + 1, blockedValue = blockedValue + v
+		set customer = $listget(due(o), 3)
+		if customer '= "" set stores(customer) = ""
+		if (firstBlocked = "") || (committed < firstBlocked) set firstBlocked = committed
+		if committed > lastBlocked set lastBlocked = committed
+		set parts = [], c = ""
+		for {
+			set c = $order(short(o, c))
+			quit:c=""
+			set block(c) = $get(block(c)) + 1, blockValue(c) = $get(blockValue(c)) + v
+			do parts.%Push(c)
+		}
+		do blockedOrders.%Push({"orderId":(o), "customerId":(customer), "customer":(..Lookup("customerName", customer)),
+			"committedShipDate":($zdate(committed, 3)), "value":(..Money(v)), "parts":(parts)})
+	}
+	set stores = 0, customer = ""
+	for {
+		set customer = $order(stores(customer))
+		quit:customer=""
+		set stores = stores + 1
+	}
+	// with the missing units in the building
+	merge more = usable
+	set c = ""
+	for {
+		set c = $order(block(c))
+		quit:c=""
+		set more(c) = +$get(needed(c))
+	}
+	do ..Allocate(.order, .need, .more, .packedMore)
+	set packableMore = 0, o = ""
+	for {
+		set o = $order(packedMore(o))
+		quit:o=""
+		set packableMore = packableMore + 1
+	}
+	// shipments on the way that carry a blocking part
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, latitude, longitude FROM SC_Data.Location")
+	while rs.%Next() {
+		set id = rs.%Get("uid"), lat = $zstrip(rs.%Get("latitude"), "<>W"), lon = $zstrip(rs.%Get("longitude"), "<>W")
+		if (id '= "") && (lat '= "") && (lon '= "") set place(id) = lat_","_lon
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, supplierId, actualTimeOfArrival, committedTimeOfArrival, estimatedTimeOfArrival, latestCoordinate, destinationLocationId FROM SC_Data.SupplyShipment")
+	while rs.%Next() {
+		set s = rs.%Get("uid"), arrived = ##class(HRCT.Util.SQL).Day(rs.%Get("actualTimeOfArrival"))
+		if (s = "") || ((arrived '= "") && (arrived <= today)) continue
+		set way(s) = $listbuild(rs.%Get("supplierId"), ##class(HRCT.Util.SQL).Day(rs.%Get("committedTimeOfArrival")),
+			##class(HRCT.Util.SQL).Day(rs.%Get("estimatedTimeOfArrival")), rs.%Get("latestCoordinate"), rs.%Get("destinationLocationId"))
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT supplyShipmentId, productId, quantityShipped FROM SC_Data.SupplyShipmentLine")
+	while rs.%Next() {
+		set s = rs.%Get("supplyShipmentId"), p = rs.%Get("productId")
+		if (s = "") || (p = "") continue
+		if '$data(block(p)) continue
+		if '$data(way(s)) continue
+		set carried(p, s) = $get(carried(p, s)) + rs.%Get("quantityShipped")
+	}
+	do ..Capacity(.offers)
+	do ..LateShares(today, .share, .names, .kept)
+	set c = ""
+	for {
+		set c = $order(block(c), 1, orders)
+		quit:c=""
+		kill sorted, excluded
+		set s = ""
+		for {
+			set s = $order(carried(c, s), 1, units)
+			quit:s=""
+			set promised = $listget(way(s), 2)
+			set sorted($select((promised '= "") && (promised < today):0, 1:1), +promised, s) = units
+		}
+		set shipments = [], k = ""
+		for {
+			set k = $order(sorted(k))
+			quit:k=""
+			set d = ""
+			for {
+				set d = $order(sorted(k, d))
+				quit:d=""
+				set s = ""
+				for {
+					set s = $order(sorted(k, d, s), 1, units)
+					quit:s=""
+					set w = way(s), supplier = $listget(w, 1), promised = $listget(w, 2), eta = $listget(w, 3), to = $listget(w, 5)
+					set km = ..Km($listget(w, 4), $select(to = "":"", 1:$get(place(to))))
+					set item = {"uid":(s), "short":($extract(s, 1, 8)), "supplierId":(supplier),
+						"supplierName":($select(supplier = "":"", 1:$get(names(supplier)))), "units":(+units),
+						"promised":($select(promised = "":"", 1:$zdate(promised, 3))), "eta":($select(eta = "":"", 1:$zdate(eta, 3))),
+						"daysOverdue":($select(k = 0:today - promised, 1:0))}
+					do item.%Set("overdue", (k = 0), "boolean")
+					if km = "" {
+						do item.%Set("km", "", "null"), item.%Set("miles", "", "null")
+					} else {
+						set item.km = +$normalize(km, 0), item.miles = +$normalize(km / 1.609344, 0)
+					}
+					do shipments.%Push(item)
+					if (k = 0) && (supplier '= "") set excluded(supplier) = ""
+				}
+			}
+		}
+		set missing = needed(c) - $get(usable(c))
+		set part = {"productId":(c), "name":($listget($get(info(c)), 1)), "usable":(+$get(usable(c))), "needed":(+needed(c)),
+			"missing":(missing), "orders":(+orders), "value":(..Money($get(blockValue(c)))), "shipments":(shipments)}
+		set backup = ..Backup(c, missing, "", .offers, .share, .names, $get(cost(c)), shipDay - today, .excluded)
+		if $isobject(backup) {
+			set backup.cost = ..Money(backup.covers * backup.unitCost)
+			set backup.onTimePct = ..Pct(1 - $get(share(backup.supplierId)), 1), backup.promisedOnTimePct = +$get(kept(backup.supplierId))
+			set part.backup = backup
+		} else {
+			do part.%Set("backup", "", "null")
+		}
+		set byValue(-$get(blockValue(c)), c) = part
+	}
+	set parts = [], k = ""
+	for {
+		set k = $order(byValue(k))
+		quit:k=""
+		set c = ""
+		for {
+			set c = $order(byValue(k, c), 1, part)
+			quit:c=""
+			do parts.%Push(part)
+		}
+	}
+	quit {
+		"asOf":(asOf), "shipDay":($zdate(shipDay, 3)), "shipDayName":(..DayName(shipDay)), "shipWindowDays":(window),
+		"due":(+order), "dueValue":(..Money(dueValue)), "packable":(packable), "packableValue":(..Money(packableValue)),
+		"blocked":(blocked), "blockedValue":(..Money(blockedValue)), "packableWithMissing":(packableMore),
+		"late":{"orders":(late), "value":(..Money(lateValue)), "packable":(latePackable)},
+		"stores":(+stores), "blockedFrom":($select(firstBlocked = "":"", 1:$zdate(firstBlocked, 3))),
+		"blockedTo":($select(lastBlocked = "":"", 1:$zdate(lastBlocked, 3))),
+		"parts":(parts), "blockedOrders":(blockedOrders)
+	}
+}
+
+/// One field of one part from <method>Packing</method>, for the basket cube: "blocking" (1 when store
+/// orders wait for it), "missing" (units), "orders" (store orders that wait) or "value" (their value).
+/// 0 for products nothing waits for.
+ClassMethod PartFact(productId As %String, field As %String) As %String
+{
+	set iter = ..Cached("Packing").parts.%GetIterator()
+	while iter.%GetNext(.k, .part) {
+		if part.productId = productId return $select(field = "blocking":1, 1:+part.%Get(field))
+	}
+	quit 0
 }
 
 // ------------------------------------------------------------------ helpers for the delivery, order and capacity cubes

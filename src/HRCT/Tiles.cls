@@ -1,7 +1,8 @@
 Include %occInclude
 
-/// The five tiles of Sam's page, one per question: are suppliers on time, how much stock expires,
-/// which store orders are late, what do the baskets earn against the plan, and is damp air coming.
+/// The five tiles of Sam's page, one per question: do suppliers keep their dates, how much stock
+/// expires, can the store orders due be packed, what do the baskets earn against the plan, and is
+/// damp air coming.
 /// Each tile carries its exact figures (from <class>HRCT.Metrics</class>), a small series to draw,
 /// a status (ok, watch, act), the SCO Business KPI that measures the same thing, and a link to the
 /// explanation of how it is computed.
@@ -22,26 +23,44 @@ ClassMethod All(asOf As %String = "") As %DynamicObject
 	quit result
 }
 
+/// Deliveries against the date the supplier promised (the big number) and against the date that was
+/// asked for (the bars): all six suppliers miss their own promise about equally often, so the
+/// promise does not tell them apart; the date asked does.
 ClassMethod Suppliers(asOf As %String) As %DynamicObject
 {
 	set data = ##class(HRCT.Metrics).Cached("Suppliers", asOf)
-	set bars = [], worst = "", worstPct = -1
-	set iter = data.suppliers.%GetIterator()
+	set bars = [], iter = data.suppliers.%GetIterator()
 	while iter.%GetNext(.k, .s) {
-		set bar = {"label":(s.name), "value":(s.latePct), "note":(s.late_" of "_s.delivered_" late")}
-		do bar.%Set("flag", s.call, "boolean")
-		do bars.%Push(bar)
+		// the unrounded share, so that the bar and the sentences round the same number
 		set share = $select(s.delivered:(s.late * 100) / s.delivered, 1:0)
-		if share > worstPct set worstPct = share, worst = s.name
+		set bar = {"label":(s.name), "value":(+$normalize(share, 4)), "note":(s.late_" of "_s.delivered_" late for the date asked; "_s.latePromised_" for the date promised")}
+		do bar.%Set("flag", s.callLate, "boolean")
+		do bars.%Push(bar)
+		if share >= (data.callShare * 100) set out(-share, s.name) = $fnumber(share, ",", 1)
 	}
+	set names = "", count = 0, k = ""
+	for {
+		set k = $order(out(k))
+		quit:k=""
+		set name = ""
+		for {
+			set name = $order(out(k, name), 1, text)
+			quit:name=""
+			set count = count + 1, names = names_$select(names = "":"", 1:" and ")_name_" ("_text_" percent late)"
+		}
+	}
+	set detail = $fnumber(data.onTimePct, ",", 1)_" percent arrived by the date we asked for"
+	if count set detail = detail_"; there "_names_" "_$select(count = 1:"stands", 1:"stand")_" out"
+	set detail = detail_"."
 	quit {
-		"id":"suppliers", "title":"Supplier on-time vs requested",
-		"value":(data.onTimePct), "unit":"%", "label":"of deliveries on time or early",
-		"detail":(..N(data.late)_" of "_..N(data.delivered)_" deliveries arrived more than "_data.lateHours_" h after the requested time. Worst: "_worst_" ("_$fnumber(worstPct, ",", 1)_" percent late)."),
+		"id":"suppliers", "title":"Supplier deliveries on time",
+		"value":(data.promisedOnTimePct), "unit":"%", "label":("kept the promised date ("_..N(data.delivered - data.latePromised)_" of "_..N(data.delivered)_" deliveries)"),
+		"detail":(detail),
 		"status":($select(data.latePct >= 20:"act", data.latePct >= 10:"watch", 1:"ok")),
-		"barsLabel":"Late deliveries by supplier (percent)", "barsUnit":"%", "bars":(bars),
-		"figures":{"delivered":(data.delivered), "late":(data.late), "early":(data.early), "onTime":(data.onTime), "latePct":(data.latePct), "onTimePct":(data.onTimePct)},
-		"kpi":"HRCTSupplierLatePct", "how":"how.html#suppliers"
+		"barsLabel":"Late for the date asked, by supplier (percent)", "barsUnit":"%", "bars":(bars),
+		"figures":{"delivered":(data.delivered), "late":(data.late), "early":(data.early), "onTime":(data.onTime), "latePct":(data.latePct), "onTimePct":(data.onTimePct),
+			"latePromised":(data.latePromised), "latePromisedPct":(data.latePromisedPct), "promisedOnTimePct":(data.promisedOnTimePct)},
+		"kpi":"HRCTSupplierLatePromisedPct", "how":"how.html#suppliers"
 	}
 }
 
@@ -66,20 +85,36 @@ ClassMethod Stock(asOf As %String) As %DynamicObject
 	}
 }
 
+/// The store orders due by the next ship day: how many cannot be packed, and for which part.
 ClassMethod Orders(asOf As %String) As %DynamicObject
 {
-	set data = ##class(HRCT.Metrics).Cached("StoreOrders", asOf)
-	set bars = [], iter = data.byCarrier.%GetIterator()
-	while iter.%GetNext(.k, .c) { do bars.%Push({"label":(c.name), "value":(c.orders), "note":("USD "_$fnumber(c.value, ",", 2))}) }
-	if data.notShipped.orders do bars.%Push({"label":"Not shipped", "value":(data.notShipped.orders), "note":("USD "_$fnumber(data.notShipped.value, ",", 2)), "flag":true})
+	set data = ##class(HRCT.Metrics).Cached("StoreOrders", asOf), packing = ##class(HRCT.Metrics).Cached("Packing", asOf)
+	set bars = [
+		{"label":"Can be packed", "value":(packing.packable), "note":("USD "_$fnumber(packing.packableValue, ",", 2))},
+		{"label":"Waiting for a part", "value":(packing.blocked), "note":("USD "_$fnumber(packing.blockedValue, ",", 2)), "flag":true}
+	]
+	set parts = "", missing = 0, iter = packing.parts.%GetIterator()
+	while iter.%GetNext(.k, .part) {
+		set missing = missing + part.missing
+		if k < 2 set parts = parts_$select(parts = "":"", 1:" and ")_..N(part.missing)_" "_part.name
+	}
+	if packing.parts.%Size() > 2 set parts = parts_" and "_(packing.parts.%Size() - 2)_" more"
+	if packing.blocked {
+		set detail = "Missing: "_parts_" (orders worth USD "_$fnumber(packing.blockedValue, ",", 0)_" wait). "
+	} else {
+		set detail = "Stock covers every order due. "
+	}
+	set detail = detail_..N(data.orders)_" store "_$select(data.orders = 1:"order is", 1:"orders are")_" past the committed delivery date: "_..N(data.inTransit.orders)_" with carriers, "_..N(data.notShipped.orders)_" not shipped."
 	quit {
-		"id":"orders", "title":"Store orders past the committed date",
-		"value":(data.orders), "unit":"", "label":"store orders not delivered on time",
-		"detail":("USD "_$fnumber(data.value, ",", 2)_" of orders; "_data.inTransit.orders_" in transit, "_data.notShipped.orders_" not shipped. "_data.dueThisWeek.orders_" more are due in the next 7 days."),
-		"status":($select(data.orders >= 50:"act", data.orders >= 1:"watch", 1:"ok")),
-		"barsLabel":"Late store orders by carrier", "barsUnit":"orders", "bars":(bars),
-		"figures":{"orders":(data.orders), "value":(data.value), "inTransit":(data.inTransit.orders), "notShipped":(data.notShipped.orders), "etaPassed":(data.etaPassed), "dueThisWeek":(data.dueThisWeek.orders), "oldestCommitted":(data.oldestCommitted)},
-		"kpi":"HRCTLateStoreOrders", "how":"how.html#orders"
+		"id":"orders", "title":("Store orders due by "_packing.shipDayName),
+		"value":(packing.blocked), "unit":"", "label":("of "_..N(packing.due)_" cannot be packed"),
+		"detail":(detail),
+		"status":($select(packing.blocked >= 1:"act", data.orders >= 1:"watch", 1:"ok")),
+		"barsLabel":("Store orders due by "_packing.shipDayName), "barsUnit":"orders", "bars":(bars),
+		"figures":{"due":(packing.due), "packable":(packing.packable), "blocked":(packing.blocked), "blockedValue":(packing.blockedValue),
+			"packableValue":(packing.packableValue), "missingUnits":(missing), "shipDay":(packing.shipDay), "lateToShip":(packing.late.orders),
+			"orders":(data.orders), "value":(data.value), "inTransit":(data.inTransit.orders), "notShipped":(data.notShipped.orders), "etaPassed":(data.etaPassed), "dueThisWeek":(data.dueThisWeek.orders), "oldestCommitted":(data.oldestCommitted)},
+		"kpi":"HRCTPartsBlocking", "how":"how.html#packing"
 	}
 }
 
@@ -111,20 +146,20 @@ ClassMethod Humidity() As %DynamicObject
 	set data = ""
 	try { set data = ##class(HRCT.Weather.Forecast).Summary() } catch {}
 	if '$isobject(data) || 'data.available {
-		quit {"id":"humidity", "title":"Damp air in the next 48 h", "value":"", "unit":"h", "label":"no forecast stored yet",
-			"detail":"The forecast service has not stored readings yet.", "status":"watch", "series":[], "kpi":"HRCTHumidHours48h", "how":"how.html#humidity"}
+		quit {"id":"humidity", "title":"Damp air in the next 72 h", "value":"", "unit":"h", "label":"no forecast stored yet",
+			"detail":"The forecast service has not stored readings yet.", "status":"watch", "series":[], "kpi":"HRCTHumidHours72h", "how":"how.html#humidity"}
 	}
 	set series = [], iter = data.hours.%GetIterator()
 	while iter.%GetNext(.k, .h) { do series.%Push({"t":(h.local), "value":(h.rh)}) }
-	set detail = "Peak "_data.maxRH_" percent"_$select(data.firstHumidLocal '= "":", damp from "_data.firstHumidLocal, 1:"")_". Source: "_data.sourceLabel_$select(data.fetchedLabel '= "":", "_data.fetchedLabel, 1:"")_"."
+	set detail = data.windowHours_" h from "_##class(HRCT.Weather.Forecast).Local(data.start, 1)_". Peak "_data.maxRH_" percent"_$select(data.firstHumidLocal '= "":", damp from "_data.firstHumidLocal, 1:"")_". Source: "_data.sourceLabel_$select(data.fetchedLabel '= "":", "_data.fetchedLabel, 1:"")_"."
 	quit {
-		"id":"humidity", "title":"Damp air in the next 48 h",
-		"value":(data.humidHours), "unit":"h", "label":("of the next "_data.windowHours_" h at "_data.threshold_" percent relative humidity or more"),
+		"id":"humidity", "title":"Damp air in the next 72 h",
+		"value":(data.humidHours), "unit":"h", "label":("of "_data.windowHours_" h at "_data.threshold_" percent relative humidity or more"),
 		"detail":(detail),
 		"status":($select(data.humidHours >= data.minHours:"act", data.humidHours >= 1:"watch", 1:"ok")),
 		"seriesLabel":"Relative humidity by hour (percent, US Eastern time)", "series":(series), "threshold":(data.threshold),
 		"figures":{"humidHours":(data.humidHours), "maxRH":(data.maxRH), "source":(data.source), "fetchedAt":(data.fetchedAt), "start":(data.start), "hours":(data.hours.%Size())},
-		"kpi":"HRCTHumidHours48h", "how":"how.html#humidity"
+		"kpi":"HRCTHumidHours72h", "how":"how.html#humidity"
 	}
 }
 

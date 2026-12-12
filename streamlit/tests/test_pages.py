@@ -41,11 +41,30 @@ class SupplierCallPageTest(unittest.TestCase):
         self.assertTrue(at.text_area, 'a note can be written for the SCO issue')
         self.assertIn('Called Golden Oven Bakery about the 18 purchase orders due Dec 12-18.', at.text_area[0].value)
 
-    def test_the_first_supplier_is_the_biggest_call(self):
+    def test_the_first_supplier_is_the_one_that_holds_up_store_orders(self):
         at = page('supplier_call.py')
         at.run()
         self.assertFalse(at.exception, [e.value for e in at.exception])
-        self.assertEqual(at.selectbox[0].value, 'SUP-0002', 'Golden Oven Bakery: the call with the most money at stake')
+        self.assertEqual(at.selectbox[0].value, 'SUP-0003', 'Cocoa Ridge Chocolatiers: its overdue truck carries the missing candy canes')
+
+    def test_cocoa_ridge_chocolatiers(self):
+        """Under the 20 percent threshold, but 23 store orders wait for its overdue truck: call today."""
+        at = page('supplier_call.py')
+        at.query_params['supplier'] = 'SUP-0003'
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        text = texts(at)
+        self.assertIn('Call today', text)
+        self.assertNotIn('No call needed', text)
+        self.assertIn('Call Cocoa Ridge Chocolatiers today', text)
+        self.assertIn('about shipment d9882c88: 440 Candy Canes (12 ct), promised for Dec 9', text)
+        self.assertIn('call North Pole Confections', text)
+        errors = ' '.join(e.value for e in at.error)
+        self.assertIn('Overdue: shipment d9882c88 with 440 Candy Canes (12 ct)', errors)
+        self.assertIn('23 store orders due by Monday wait for 50 of them', errors)
+        self.assertTrue(at.text_area, 'a note can be written for the SCO issue')
+        self.assertIn('Called Cocoa Ridge Chocolatiers about shipment d9882c88 (440 Candy Canes (12 ct), promised for Dec 9). '
+                      'If it does not arrive by Monday: North Pole Confections.', at.text_area[0].value)
 
     def test_every_supplier(self):
         """Each supplier as Sam's page links to it (?supplier=...)."""
@@ -72,7 +91,7 @@ class DashboardPageTest(unittest.TestCase):
         text = texts(at)
         for title in ('Supplier deliveries vs requested', 'Units by days left', 'Units too close to expiry by category',
                       'Late store orders by store and carrier', 'Revenue and demand plan by basket',
-                      'Humidity in the next 48 hours'):
+                      'Humidity in the next 72 hours'):
             self.assertIn(title, text)
         self.assertIn('Read with Data/GetDashboard', text)
         self.assertIn('Open-Meteo.com', text)

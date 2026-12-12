@@ -11,9 +11,10 @@
 #   WEB_PORT          host port of the web server (default 52773)
 #   STREAMLIT_PORT    host port of the Streamlit app, on this computer only (default 8501)
 #   SUPERSERVER_PORT  host port of the IRIS superserver, for JDBC/ODBC tools (default 1972)
-#   WEATHER_SOURCE    humidity forecast: auto (Open-Meteo, then the US National Weather Service, then
-#                     the recorded forecast from the weather service), open-meteo, nws or recorded
-#                     (default auto)
+#   WEATHER_SOURCE    humidity forecast: recorded (the days around the snapshot, from the weather
+#                     service), auto (Open-Meteo, then the US National Weather Service, then the
+#                     recording), open-meteo or nws (default: recorded for a fixed AS_OF_DATE, so that
+#                     the forecast belongs to the date on the page; auto for AS_OF_DATE=today)
 #   SCO_API_USER, SCO_API_PASSWORD  the IRIS account that the start hook and the Streamlit app use for
 #                     SCO's and IRIS BI's REST APIs (default superuser / SYS, the Community Edition's)
 
@@ -26,7 +27,7 @@ services:
     command: ["--after", "/home/irisowner/app/docker/after-start.sh"]
     environment:
       AS_OF_DATE: ${AS_OF_DATE:-2026-12-11}
-      WEATHER_SOURCE: ${WEATHER_SOURCE:-auto}
+      WEATHER_SOURCE: ${WEATHER_SOURCE:-}
       WEATHER_RECORDED_URL: http://weather:8080
       STREAMLIT_PUBLIC_URL: http://localhost:${STREAMLIT_PORT:-8501}
       SCO_API_USER: ${SCO_API_USER:-superuser}
@@ -65,8 +66,9 @@ services:
       retries: 6
       start_period: 120s
 
-  # Replays a recorded Open-Meteo forecast over HTTP (docker/weather): the forecast service in IRIS
-  # falls back to it when Open-Meteo and the US National Weather Service do not answer.
+  # Replays recorded Open-Meteo values over HTTP (docker/weather): the weather of the days around the
+  # snapshot date. The forecast service in IRIS uses it for a fixed as-of date, and falls back to it
+  # when Open-Meteo and the US National Weather Service do not answer.
   weather:
     build: docker/weather
     image: hrct-weather:latest

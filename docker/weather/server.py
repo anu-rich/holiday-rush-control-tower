@@ -1,9 +1,11 @@
 """Weather service for offline runs and tests: replays a recorded Open-Meteo forecast over HTTP.
 
-The application asks Open-Meteo, then the US National Weather Service, and falls back to this
-service, which answers Open-Meteo's forecast call for the CrunchCo Distribution Center with the
-forecast recorded in open-meteo-harrisburg.json. The answer has Open-Meteo's shape plus
-"recordedAt", so the application labels it as a recording and keeps its own clock out of it.
+With a fixed as-of date the application asks this service; with the as-of setting "today" it asks
+Open-Meteo, then the US National Weather Service, and falls back to this service. It answers
+Open-Meteo's forecast call for the CrunchCo Distribution Center with the
+values recorded in open-meteo-harrisburg.json (9 to 16 December 2026). The answer has Open-Meteo's
+shape plus "recordedAt" and "asOf" (the day the recording belongs to), so the application labels it
+as a recording and keeps its own clock out of it.
 
     GET /v1/forecast?latitude=40.26407&longitude=-76.79541&hourly=...   the recorded forecast
     GET /health                                                         {"status": "ok", ...}
@@ -43,6 +45,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {'error': True, 'reason': 'Only the forecast for %.5f, %.5f is recorded' % SITE})
         body = dict(RECORDING['response'])
         body['recordedAt'] = RECORDING['recordedAt']
+        body['asOf'] = RECORDING.get('asOf')
         body['attribution'] = RECORDING['licence']
         return self.reply(200, body)
 

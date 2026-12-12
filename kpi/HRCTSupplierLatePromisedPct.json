@@ -1,0 +1,36 @@
+{
+  "name": "HRCTSupplierLatePromisedPct",
+  "label": "Supplier deliveries more than 8 h after the promised time",
+  "description": "Share of delivered supply shipments that arrived more than 8 hours after the time the supplier promised (SupplyShipmentCube).",
+  "type": "DeepSee",
+  "baseObject": "SupplyShipment",
+  "status": "Active",
+  "watchingThreshold": 20,
+  "warningThreshold": 40,
+  "issueKpi": false,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "SupplyShipmentCube",
+    "kpiMeasure": "%COUNT",
+    "valueType": "percentage",
+    "kpiConditions": [
+      "[actualVsCommittedDelivery].[H1].[status].&[Late]",
+      "[actualTimeOfArrival].[H1].[value].&[Delivered]"
+    ],
+    "baseConditions": [
+      "[actualTimeOfArrival].[H1].[value].&[Delivered]"
+    ],
+    "kpiDimensions": [
+      {
+        "name": "supplier",
+        "label": "Supplier",
+        "cubeDimension": "[supplier].[H1].[name]"
+      },
+      {
+        "name": "carrier",
+        "label": "Carrier",
+        "cubeDimension": "[carrier].[H1].[name]"
+      }
+    ]
+  }
+}

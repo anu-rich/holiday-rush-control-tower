@@ -9,13 +9,14 @@ Include %occInclude
 /// <tr><td>GET /dataset</td><td>rows per SC_Data table, expected (from the files) and present</td></tr>
 /// <tr><td>GET /inventory/expiry[?asOf=YYYY-MM-DD]</td><td>lots and units by expiry status</td></tr>
 /// <tr><td>GET /python[?asOf=YYYY-MM-DD]</td><td>Embedded Python facts and a shelf-life summary computed in Python</td></tr>
-/// <tr><td>GET /today</td><td>Sam's ranked action list; every line is one SCO issue</td></tr>
+/// <tr><td>GET /today</td><td>Sam's action list, what stops today's shipping first; every line is one SCO issue</td></tr>
+/// <tr><td>GET /packing[?asOf=YYYY-MM-DD]</td><td>the store orders due by the next ship day: which can be packed, which part stops the others, the shipments that carry it and who can deliver instead</td></tr>
 /// <tr><td>POST /actions/{uid}/close</td><td>close a line's SCO issue with a note: {"note":"..."}</td></tr>
 /// <tr><td>GET /tiles</td><td>the five tiles with exact figures</td></tr>
 /// <tr><td>GET /kpis</td><td>this application's SCO Business KPI values, read through SCO's Analytics API</td></tr>
 /// <tr><td>GET /items/{item}/next-lot[?asOf=YYYY-MM-DD]</td><td>the in-stock lot that expires next among lots that can still ship</td></tr>
 /// <tr><td>GET /suppliers/{id}</td><td>the call sheet for one supplier: deliveries, orders due, backup suppliers, what to do</td></tr>
-/// <tr><td>GET /weather</td><td>the stored humidity forecast for the next 48 hours</td></tr>
+/// <tr><td>GET /weather</td><td>the stored humidity forecast for the next 72 hours</td></tr>
 /// <tr><td>POST /weather/refresh[?source=auto|open-meteo|nws|recorded]</td><td>fetch the forecast now</td></tr>
 /// </table>
 Class HRCT.API.V1 Extends HRCT.API.Base
@@ -31,6 +32,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 <Route Url="/inventory/expiry" Method="GET" Call="InventoryExpiry"/>
 <Route Url="/python" Method="GET" Call="Python"/>
 <Route Url="/today" Method="GET" Call="Today"/>
+<Route Url="/packing" Method="GET" Call="Packing"/>
 <Route Url="/actions/:uid/close" Method="POST" Call="CloseAction"/>
 <Route Url="/tiles" Method="GET" Call="Tiles"/>
 <Route Url="/kpis" Method="GET" Call="Kpis"/>
@@ -83,6 +85,11 @@ ClassMethod PutAsOf() As %Status
 	// the action cubes changed: let SCO raise and close the issues now instead of within the minute
 	set raised = ##class(HRCT.Actions).RaiseIssues()
 	do info.%Set("issuesUpdated", $$$ISOK(raised), "boolean")
+	// the recorded forecast belongs to the as-of date: replay it for the new one
+	try {
+		set last = {}.%FromJSON($get(^HRCT.Weather("last"), "{}"))
+		if last.source = "recorded" do ##class(HRCT.Weather.Forecast).Refresh("recorded")
+	} catch {}
 	// SCO raises a KPI issue only once per record: the action list adds follow-ups where needed
 	try { do ##class(HRCT.Actions).Today() } catch {}
 	quit ..Reply(info)
@@ -134,6 +141,14 @@ ClassMethod Python() As %Status
 ClassMethod Today() As %Status
 {
 	quit ..Reply(##class(HRCT.Actions).Today())
+}
+
+/// The store orders due by the next ship day (<method>HRCT.Metrics.Packing</method>).
+ClassMethod Packing() As %Status
+{
+	set override = ..Param("asOf")
+	if (override '= "") && (##class(HRCT.AsOf).Resolve(override) = "") quit ..Fail(..#HTTP400BADREQUEST, "asOf must be YYYY-MM-DD or today")
+	quit ..Reply(##class(HRCT.Metrics).Packing(override))
 }
 
 ClassMethod CloseAction(uid As %String) As %Status

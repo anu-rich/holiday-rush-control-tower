@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Holiday Rush Control Tower">
+  <rect width="64" height="64" rx="12" fill="#0b5cad"/>
+  <path d="M26 54 30 30h4l4 24z" fill="#fff"/>
+  <path d="M18 18h28l-4 12H22z" fill="#fff"/>
+  <path d="M24 21h16l-1.6 6H25.6z" fill="#0b5cad"/>
+  <rect x="30.5" y="8" width="3" height="10" fill="#fff"/>
+  <circle cx="32" cy="8" r="3.5" fill="#f4b400"/>
+</svg>

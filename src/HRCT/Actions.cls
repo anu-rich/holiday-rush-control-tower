@@ -1,14 +1,17 @@
 Include %occInclude
 
-/// Sam's ranked "today" list. Every line is one SCO issue:
+/// Sam's "today" list. Every line is one SCO issue:
 /// <ul>
-/// <li>four issue KPIs (kpi/*.json) on small cubes whose facts are the subjects of an action: the
-/// distribution center (stock to clear, store orders to chase), suppliers to call, and baskets whose
-/// orders exceed the demand plan. SCO's per-minute task raises one issue per subject and closes it
-/// when the subject no longer qualifies;</li>
+/// <li>five issue KPIs (kpi/*.json) on small cubes whose facts are the subjects of an action: parts
+/// that store orders wait for, the distribution center (store orders to pack and chase, stock to
+/// clear), suppliers to call, and baskets whose orders exceed the demand plan. SCO's per-minute task
+/// raises one issue per subject and closes it when the subject no longer qualifies;</li>
 /// <li>one external-event issue for damp weather, raised by <class>HRCT.Weather.Forecast</class>.</li>
 /// </ul>
-/// Lines are ranked by the money at risk. Closing a line closes its SCO issue with the note as the
+/// The list starts with what stops today's shipping: (1) store orders that cannot be packed, (2) late
+/// store orders that can go today, (3) suppliers to call, (4) damp air, (5) stock, (6) the demand
+/// plan; inside a group the larger amount comes first, and every amount says what it is.
+/// Closing a line closes its SCO issue with the note as the
 /// closing comment and records it in <class>HRCT.Data.Ack</class>; the action cubes read that record,
 /// so the line is not raised again for the same day.
 /// <p>SCO 1.7.3 raises an issue KPI's issue only once per record: after that issue is closed (by hand
@@ -20,10 +23,10 @@ Class HRCT.Actions
 {
 
 /// Issue KPI : cube of its subjects : SC_Data table of the subjects.
-Parameter KPIS = "HRCTStockToClear:HRCTSiteRisk:Location,HRCTSuppliersToCall:HRCTSupplierRisk:Supplier,HRCTOrdersToChase:HRCTSiteRisk:Location,HRCTBasketsAbovePlan:HRCTBasketPlan:Product";
+Parameter KPIS = "HRCTPartsBlocking:HRCTBasketPlan:Product,HRCTStockToClear:HRCTSiteRisk:Location,HRCTSuppliersToCall:HRCTSupplierRisk:Supplier,HRCTOrdersToChase:HRCTSiteRisk:Location,HRCTBasketsAbovePlan:HRCTBasketPlan:Product";
 
 /// Trigger of the external-event issue for damp weather.
-Parameter HUMIDITY = "HRCTHumidity48h";
+Parameter HUMIDITY = "HRCTHumidity72h";
 
 /// The issue KPI names as a $LIST.
 ClassMethod KpiList() As %List
@@ -63,6 +66,7 @@ ClassMethod State(kpi As %String, objectId As %String) As %String
 ClassMethod Qualifies(kpi As %String, objectId As %String, asOf As %String = "") As %Boolean
 {
 	if objectId = "" quit 0
+	if kpi = "HRCTPartsBlocking" quit +##class(HRCT.Metrics).PartFact(objectId, "blocking")
 	if kpi = "HRCTSuppliersToCall" quit +##class(HRCT.Metrics).SupplierFact(objectId, "call")
 	if kpi = "HRCTStockToClear" quit +##class(HRCT.Metrics).SiteFact(objectId, "clear")
 	if kpi = "HRCTOrdersToChase" quit +##class(HRCT.Metrics).SiteFact(objectId, "chase")
@@ -70,9 +74,10 @@ ClassMethod Qualifies(kpi As %String, objectId As %String, asOf As %String = "")
 	quit 0
 }
 
-/// The ranked list: {asOf, generatedAt, totalAtRisk, lines: [...], handled: [...]}. Each line has
-/// rank, kpi, objectType, objectId, title, text, money, moneyLabel, units, how, and issue
-/// {uid, severity, status} (null while SCO has not raised it yet).
+/// The list: {asOf, generatedAt, headline, headlineDetail, packing: {...}, totalAtRisk, lines: [...],
+/// handled: [...]}. Each line has rank, group (1 to 6, see the class description), kpi, objectType,
+/// objectId, title, text, money, moneyLabel, units, how, and issue {uid, severity, status} (null
+/// while SCO has not raised it yet).
 ClassMethod Today(asOf As %String = "") As %DynamicObject
 {
 	set asOf = ##class(HRCT.AsOf).Date(asOf)
@@ -92,41 +97,90 @@ ClassMethod Today(asOf As %String = "") As %DynamicObject
 		} else {
 			set line.issue = ""
 		}
-		set ranked(-line.money, seq) = line
+		set ranked(+line.group, +line.sub, -line.money, seq) = line
 	}
+	set packing = ##class(HRCT.Metrics).Cached("Packing", asOf)
 	set result = {"asOf":(asOf), "generatedAt":($zdatetime($horolog, 3)), "lines":[], "handled":[], "links":{"supplierCall":(##class(HRCT.Setup).StreamlitUrl())}}
-	set (rank, total) = 0, m = ""
+	set result.headline = ..Headline(packing, .detail), result.headlineDetail = detail
+	set result.packing = {"shipDay":(packing.shipDay), "shipDayName":(packing.shipDayName), "due":(packing.due), "packable":(packing.packable),
+		"blocked":(packing.blocked), "blockedValue":(packing.blockedValue), "packableWithMissing":(packing.packableWithMissing)}
+	set (rank, total) = 0, group = ""
 	for {
-		set m = $order(ranked(m))
-		quit:m=""
-		set seq = ""
+		set group = $order(ranked(group))
+		quit:group=""
+		set sub = ""
 		for {
-			set seq = $order(ranked(m, seq), 1, line)
-			quit:seq=""
-			set rank = rank + 1, line.rank = rank, total = total + line.money
-			if line.issue = "" do line.%Set("issue", "", "null")
-			do result.lines.%Push(line)
+			set sub = $order(ranked(group, sub))
+			quit:sub=""
+			set m = ""
+			for {
+				set m = $order(ranked(group, sub, m))
+				quit:m=""
+				set seq = ""
+				for {
+					set seq = $order(ranked(group, sub, m, seq), 1, line)
+					quit:seq=""
+					set rank = rank + 1, line.rank = rank, total = total + line.money
+					if line.issue = "" do line.%Set("issue", "", "null")
+					do line.%Remove("sub")
+					do result.lines.%Push(line)
+				}
+			}
 		}
 	}
 	set seq = ""
 	for {
 		set seq = $order(handled(seq), 1, line)
 		quit:seq=""
+		do line.%Remove("sub")
 		do result.handled.%Push(line)
 	}
 	set result.totalAtRisk = ##class(HRCT.Metrics).Money(total)
 	quit result
 }
 
+/// The sentence above everything else on Sam's page: how many of the store orders due by the ship
+/// day cannot be packed and what is missing. <var>detail</var> returns the shipment that has not
+/// come and who can deliver instead.
+ClassMethod Headline(packing As %DynamicObject, Output detail As %String) As %String
+{
+	set detail = ""
+	if 'packing.due quit "No store orders are due to ship by "_packing.shipDayName_"."
+	if 'packing.blocked quit "All "_..N(packing.due)_" store orders due by "_packing.shipDayName_" can be packed."
+	set n = packing.parts.%Size(), parts = ""
+	for i = 0:1:$select(n > 2:1, 1:n - 1) {
+		set part = packing.parts.%Get(i)
+		set parts = parts_$select(i = 0:"", n = 2:" and ", 1:", ")_..N(part.missing)_" "_part.name
+	}
+	if n > 2 set parts = parts_" and "_(n - 2)_" more "_..Plural(n - 2, "part")
+	set head = ..N(packing.blocked)_" of the "_..N(packing.due)_" store orders due by "_packing.shipDayName_" cannot be packed: "_parts_" are missing."
+	set part = packing.parts.%Get(0), first = part.shipments.%Get(0)
+	if $isobject(first) && first.overdue {
+		set detail = "Shipment "_first.short_" from "_first.supplierName_" carries "_..N(first.units)_" and was promised for "_..Short(first.promised)_". "
+	}
+	if $isobject(part.backup) {
+		set detail = detail_part.backup.name_" can deliver "_..N(part.backup.covers)_" in "_part.backup.leadTimeDays_" "_..Plural(part.backup.leadTimeDays, "day")_" for USD "_..Usd(part.backup.cost)_". "
+	}
+	if packing.packableWithMissing > packing.packable {
+		set detail = detail_"With the missing units in the building, "_$select(packing.packableWithMissing = packing.due:"all "_..N(packing.due), 1:..N(packing.packableWithMissing)_" of the "_..N(packing.due))_" orders can go."
+	}
+	set detail = $zstrip(detail, ">W")
+	quit head
+}
+
 /// Every action that qualifies on the as-of date, with its text and money, handled or not.
 ClassMethod Candidates(asOf As %String) As %DynamicArray
 {
 	set list = []
+	set packing = ##class(HRCT.Metrics).Cached("Packing", asOf), iter = packing.parts.%GetIterator()
+	while iter.%GetNext(.k, .part) {
+		do list.%Push(..Mark(..BlockedLine(part, packing), asOf))
+	}
 	set stock = ##class(HRCT.Metrics).Cached("Stock", asOf), orders = ##class(HRCT.Metrics).Cached("StoreOrders", asOf)
 	set iter = ##class(HRCT.Metrics).Cached("Sites", asOf).sites.%GetIterator()
 	while iter.%GetNext(.k, .site) {
 		if site.clear do list.%Push(..Mark(..StockLine(site, stock), asOf))
-		if site.chase do list.%Push(..Mark(..OrdersLine(site, orders), asOf))
+		if site.chase do list.%Push(..Mark(..OrdersLine(site, orders, packing), asOf))
 	}
 	set data = ##class(HRCT.Metrics).Cached("Suppliers", asOf), iter = data.suppliers.%GetIterator()
 	while iter.%GetNext(.k, .supplier) {
@@ -221,6 +275,12 @@ ClassMethod EnsureHumidityIssue(line As %DynamicObject) As %Boolean [ Private ]
 		quit 1
 	}
 	if $zconvert(rs.%Get("status"), "L") '= "closed" quit 0
+	if ##class(HRCT.Weather.Forecast).ClosedByForecast(uid) {
+		// a forecast for another day closed it; this forecast shows the event again
+		set sc = ..Reopen(uid)
+		if $$$ISOK(sc) do ##class(HRCT.Weather.Forecast).ClosedByForecast(uid, 0)
+		quit $$$ISOK(sc)
+	}
 	if ($zconvert(rs.%Get("resolutionType"), "L") = "manual") && '##class(HRCT.Data.Ack).Recorded(uid) {
 		set note = rs.%Get("resolutionNote")
 		do ##class(HRCT.Data.Ack).Record(line.kpi, line.objectId, line.facts.eventKey, $select(note '= "":note, 1:"Closed in SCO"), uid, "SCO")
@@ -354,28 +414,69 @@ ClassMethod RefreshSubject(kpi As %String, objectId As %String)
 
 // ------------------------------------------------------------------ line texts
 
+/// Group 1: store orders that cannot be packed because a part is short, one line per part.
+ClassMethod BlockedLine(part As %DynamicObject, packing As %DynamicObject) As %DynamicObject [ Private ]
+{
+	set day = packing.shipDayName_", "_..Short(packing.shipDay)
+	set text = ..N(packing.due)_" store "_..Plural(packing.due, "order")_" "_$select(packing.due = 1:"is", 1:"are")_" due to ship by "_day_"; stock covers "_..N(packing.packable)_". "
+	set text = text_..N(part.orders)_" cannot be packed: the orders due need "_..N(part.needed)_" "_part.name_", "_..N(part.usable)_" can ship, "_..N(part.missing)_" are missing. "
+	set first = part.shipments.%Get(0), supplier = ""
+	if $isobject(first) && first.overdue {
+		set supplier = first.supplierId
+		set text = text_"Shipment "_first.short_" from "_first.supplierName_" carries "_..N(first.units)_"; it was promised for "_..Short(first.promised)
+		if first.km '= "" set text = text_" and its last position is "_..N(first.km)_" km ("_..N(first.miles)_" miles) from the warehouse"
+		set text = text_": call them today."
+	} elseif $isobject(first) {
+		set text = text_"The next delivery is shipment "_first.short_" from "_first.supplierName_" ("_..N(first.units)_" units), promised for "_..Short(first.promised)_"."
+	} else {
+		set text = text_"No shipment with this part is on the way."
+	}
+	set b = part.backup
+	if $isobject(b) {
+		set amount = $select(b.covers < part.missing:..N(b.covers)_" of the "_..N(part.missing), 1:..N(b.covers))
+		set backup = $select(supplier '= "":"If it will not arrive by "_packing.shipDayName, 1:"To close the gap")_": "_b.name_" can deliver "_amount_" in "_b.leadTimeDays_" "_..Plural(b.leadTimeDays, "day")_" for USD "_..Usd(b.cost)_"."
+	} else {
+		set backup = "No other supplier with spare capacity can deliver "_part.name_" by "_packing.shipDayName_"."
+	}
+	set line = {
+		"kpi":"HRCTPartsBlocking", "kind":"blocked", "group":1, "objectType":"Product", "objectId":(part.productId),
+		"title":(..N(part.orders)_" store "_..Plural(part.orders, "order")_" "_$select(part.orders = 1:"waits", 1:"wait")_" for "_..N(part.missing)_" "_part.name),
+		"text":(text), "backup":(backup), "callSupplier":(supplier),
+		"money":(part.value), "moneyLabel":"store orders waiting for this part",
+		"units":(part.missing), "how":"how.html#packing",
+		"facts":{"shipDay":(packing.shipDay), "due":(packing.due), "packable":(packing.packable), "blocked":(part.orders),
+			"usable":(part.usable), "needed":(part.needed), "missing":(part.missing), "shipments":(part.shipments)}
+	}
+	if $isobject(b) { set line.facts.backup = b } else { do line.facts.%Set("backup", "", "null") }
+	quit line
+}
+
+/// Group 5: stock. What can still be saved comes first, then what is already lost.
 ClassMethod StockLine(site As %DynamicObject, stock As %DynamicObject) As %DynamicObject [ Private ]
 {
-	set text = ""
-	if site.expiredLots {
-		set text = ..N(site.expiredLots)_" "_..Plural(site.expiredLots, "lot")_" ("_..N(site.expiredUnits)_" units) have expired: pull them from the pick faces. "
-	}
-	if site.windowLots {
-		set share = $select(stock.totalUnits:(site.windowUnits * 100) / stock.totalUnits, 1:0)
-		set text = text_..N(site.windowLots)_" "_..Plural(site.windowLots, "lot")_" ("_..N(site.windowUnits)_" units, "_$fnumber(share, ",", 1)_" percent of stock) expire within "_stock.shipWindowDays_" days and can no longer ship to stores. "
-	}
-	if stock.shipFirstLots.%Size() {
+	set text = "", first = stock.shipFirstLots.%Size()
+	if first {
 		set names = "", iter = stock.shipFirstLots.%GetIterator()
 		while iter.%GetNext(.k, .lot) {
 			set names = names_$select(names = "":"", 1:", ")_lot.name_" "_..N(lot.units)
 		}
-		set text = text_"Ship these "_stock.shipFirstLots.%Size()_" lots first; they leave the window within "_stock.shipFirstDays_" days: "_names_"."
+		set text = "Ship "_$select(first = 1:"this lot", 1:"these "_first_" lots")_" first; "_$select(first = 1:"it leaves", 1:"they leave")_" the window within "_stock.shipFirstDays_" days: "_names_". "
 	}
-	set title = $select(site.expiredLots:"Pull "_..N(site.expiredLots)_" expired "_..Plural(site.expiredLots, "lot")_"; ", 1:"")_..N(site.windowLots)_" "_..Plural(site.windowLots, "lot")_" can no longer ship to stores"
+	if site.expiredLots {
+		set text = text_..N(site.expiredLots)_" "_..Plural(site.expiredLots, "lot")_" ("_..N(site.expiredUnits)_" units) have expired: pull them from the pick faces. "
+	}
+	if site.windowLots {
+		set share = $select(stock.totalUnits:(site.windowUnits * 100) / stock.totalUnits, 1:0)
+		set text = text_..N(site.windowLots)_" "_..Plural(site.windowLots, "lot")_" ("_..N(site.windowUnits)_" units, "_$fnumber(share, ",", 1)_" percent of stock) expire within "_stock.shipWindowDays_" days and can no longer ship to stores."
+	}
+	set title = ""
+	if first set title = "Ship "_first_" "_..Plural(first, "lot")_" first this week"
+	if site.expiredLots set title = title_$select(title = "":"Pull ", 1:"; pull ")_..N(site.expiredLots)_" expired "_..Plural(site.expiredLots, "lot")
+	if title = "" set title = ..N(site.windowLots)_" "_..Plural(site.windowLots, "lot")_" can no longer ship to stores"
 	quit {
-		"kpi":"HRCTStockToClear", "kind":"stock", "objectType":"Location", "objectId":(site.id),
+		"kpi":"HRCTStockToClear", "kind":"stock", "group":5, "objectType":"Location", "objectId":(site.id),
 		"title":(title), "text":($zstrip(text, ">W")),
-		"money":(site.clearValue), "moneyLabel":"purchase value of expired lots and lots too close to expiry",
+		"money":(site.clearValue), "moneyLabel":"already lost: expired lots and lots too close to expiry to ship, at purchase value",
 		"units":(site.expiredUnits + site.windowUnits), "how":"how.html#stock",
 		"facts":{"expiredLots":(site.expiredLots), "expiredUnits":(site.expiredUnits), "expiredValue":(site.expiredValue),
 			"windowLots":(site.windowLots), "windowUnits":(site.windowUnits), "windowValue":(site.windowValue),
@@ -383,31 +484,44 @@ ClassMethod StockLine(site As %DynamicObject, stock As %DynamicObject) As %Dynam
 	}
 }
 
-ClassMethod OrdersLine(site As %DynamicObject, orders As %DynamicObject) As %DynamicObject [ Private ]
+/// Group 2: late store orders. The ones that can be packed go today; the ones on trucks are chased.
+ClassMethod OrdersLine(site As %DynamicObject, orders As %DynamicObject, packing As %DynamicObject) As %DynamicObject [ Private ]
 {
 	set carriers = "", iter = orders.byCarrier.%GetIterator()
 	while iter.%GetNext(.k, .c) { set carriers = carriers_$select(carriers = "":"", 1:", ")_c.name_" "_c.orders }
-	set text = ""
+	set late = packing.late, text = ""
+	if late.orders {
+		set text = ..N(late.orders)_" store "_..Plural(late.orders, "order")_" "_$select(late.orders = 1:"is", 1:"are")_" past the committed ship date with goods still to pack (USD "_$fnumber(late.value, ",", 0)_"); "
+		set text = text_$select(late.packable = late.orders:"stock covers "_$select(late.orders = 1:"it", 1:"all "_..N(late.orders)), 1:"stock covers "_..N(late.packable)_" of them")_$select(late.packable:": pack "_$select(late.packable = 1:"it", 1:"them")_" today. ", 1:". ")
+	}
 	if orders.inTransit.orders {
-		set text = ..N(orders.inTransit.orders)_" are with carriers ("_carriers_")"
+		set text = text_..N(orders.inTransit.orders)_" "_..Plural(orders.inTransit.orders, "order")_" past the committed delivery date "_$select(orders.inTransit.orders = 1:"is", 1:"are")_" with carriers ("_carriers_")"
 		if orders.etaPassed set text = text_", "_..N(orders.etaPassed)_" of them already past the carrier's ETA"
-		set text = text_". "
+		set text = text_": chase them. "
 	}
 	if orders.notShipped.orders {
-		set text = text_..N(orders.notShipped.orders)_" "_$select(orders.notShipped.orders = 1:"has", 1:"have")_" not shipped yet: ship today. "
+		set text = text_..N(orders.notShipped.orders)_" "_$select(orders.notShipped.orders = 1:"has", 1:"have")_" no shipment yet. "
 	}
 	if orders.oldestCommitted '= "" set text = text_"The oldest was due "_..Short(orders.oldestCommitted)_"."
+	if late.packable && orders.inTransit.orders {
+		set title = "Pack the "_..N(late.packable)_" late store "_..Plural(late.packable, "order")_" today; chase "_..N(orders.inTransit.orders)_" that are on trucks"
+	} elseif late.packable {
+		set title = "Pack the "_..N(late.packable)_" late store "_..Plural(late.packable, "order")_" today"
+	} else {
+		set title = "Chase "_..N(orders.orders)_" store "_..Plural(orders.orders, "order")_" past the committed delivery date"
+	}
 	quit {
-		"kpi":"HRCTOrdersToChase", "kind":"orders", "objectType":"Location", "objectId":(site.id),
-		"title":("Chase "_..N(orders.orders)_" store "_..Plural(orders.orders, "order")_" past the committed delivery date"),
-		"text":($zstrip(text, ">W")),
-		"money":(orders.value), "moneyLabel":"value of the late store orders",
+		"kpi":"HRCTOrdersToChase", "kind":"orders", "group":2, "objectType":"Location", "objectId":(site.id),
+		"title":(title), "text":($zstrip(text, ">W")),
+		"money":(orders.value), "moneyLabel":"store orders past the committed delivery date",
 		"units":(orders.orders), "how":"how.html#orders",
 		"facts":{"orders":(orders.orders), "inTransit":(orders.inTransit), "notShipped":(orders.notShipped),
-			"byCarrier":(orders.byCarrier), "etaPassed":(orders.etaPassed), "oldestCommitted":(orders.oldestCommitted)}
+			"byCarrier":(orders.byCarrier), "etaPassed":(orders.etaPassed), "oldestCommitted":(orders.oldestCommitted),
+			"lateToShip":(late)}
 	}
 }
 
+/// Group 3: a supplier to call. One whose overdue shipment holds up store orders comes first.
 ClassMethod SupplierLine(supplier As %DynamicObject, data As %DynamicObject) As %DynamicObject [ Private ]
 {
 	set items = "", n = 0, iter = supplier.items.%GetIterator()
@@ -416,21 +530,28 @@ ClassMethod SupplierLine(supplier As %DynamicObject, data As %DynamicObject) As 
 		quit:n>2
 		set items = items_$select(items = "":"", 1:" and ")_..N(item.units)_" "_item.name
 	}
-	set period = ..Range(data.dueFrom, data.dueTo)
+	set period = ..Range(data.dueFrom, data.dueTo), text = "", held = supplier.blocking.%Size()
+	if held {
+		set h = supplier.blocking.%Get(0)
+		set text = "Shipment "_h.short_" with "_..N(h.units)_" "_h.name_" was promised for "_..Short(h.promised)_" and has not arrived; "_..N(h.orders)_" store "_..Plural(h.orders, "order")_" "_$select(h.orders = 1:"waits", 1:"wait")_" for the part. "
+	}
 	set share = $select(supplier.delivered:(supplier.late * 100) / supplier.delivered, 1:0)
-	set text = ..N(supplier.late)_" of "_..N(supplier.delivered)_" deliveries arrived more than "_data.lateHours_" h after the requested time ("_$fnumber(share, ",", 1)_" percent). "
-	set text = text_..N(supplier.dueOrders)_" open purchase "_..Plural(supplier.dueOrders, "order")_" "_$select(supplier.dueOrders = 1:"is", 1:"are")_" due "_period
-	if items '= "" set text = text_", including "_items
-	set text = text_"."
+	set text = text_..N(supplier.late)_" of "_..N(supplier.delivered)_" deliveries arrived more than "_data.lateHours_" h after the requested time ("_$fnumber(share, ",", 1)_" percent)."
+	if supplier.dueOrders {
+		set text = text_" "_..N(supplier.dueOrders)_" open purchase "_..Plural(supplier.dueOrders, "order")_" "_$select(supplier.dueOrders = 1:"is", 1:"are")_" due "_period
+		if items '= "" set text = text_", including "_items
+		set text = text_"."
+	}
 	quit {
-		"kpi":"HRCTSuppliersToCall", "kind":"supplier", "objectType":"Supplier", "objectId":(supplier.id),
-		"title":("Call "_supplier.name), "text":(text), "backup":(..BackupText(supplier)),
+		"kpi":"HRCTSuppliersToCall", "kind":"supplier", "group":3, "sub":($select(held:0, 1:1)), "objectType":"Supplier", "objectId":(supplier.id),
+		"title":("Call "_supplier.name), "text":(text), "backup":(..BackupText(supplier)), "callSupplier":(supplier.id),
 		"money":(supplier.dueValue), "moneyLabel":("open purchase orders due "_period),
 		"units":(supplier.dueUnits), "how":"how.html#suppliers",
 		"facts":{"delivered":(supplier.delivered), "late":(supplier.late), "latePct":(supplier.latePct),
+			"onTimePct":(supplier.onTimePct), "promisedOnTimePct":(supplier.promisedOnTimePct),
 			"dueOrders":(supplier.dueOrders), "dueValue":(supplier.dueValue), "dueUnits":(supplier.dueUnits),
 			"dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "items":(supplier.items),
-			"backupCalls":(supplier.backupCalls), "noBackup":(supplier.noBackup)}
+			"backupCalls":(supplier.backupCalls), "noBackup":(supplier.noBackup), "blocking":(supplier.blocking)}
 	}
 }
 
@@ -438,6 +559,7 @@ ClassMethod SupplierLine(supplier As %DynamicObject, data As %DynamicObject) As 
 ClassMethod BackupText(supplier As %DynamicObject) As %String
 {
 	set calls = supplier.backupCalls
+	if '$isobject(supplier.items) || 'supplier.items.%Size() quit ""
 	if '$isobject(calls) || 'calls.%Size() quit "No other supplier has spare capacity for these parts within "_##class(HRCT.Metrics).#BACKUPLEADDAYS_" days: ask "_supplier.name_" for firm delivery dates."
 	set first = calls.%Get(0)
 	set text = "If they cannot confirm: "_first.name_" can cover "_..N(first.units)_" units of "_..N(first.parts)_" "_..Plural(first.parts, "part")_" within "_first.leadTimeDays_" "_..Plural(first.leadTimeDays, "day")
@@ -448,7 +570,8 @@ ClassMethod BackupText(supplier As %DynamicObject) As %String
 	quit text_"."
 }
 
-/// Sam's call sheet for one supplier: its delivery record, the purchase orders due, the backup
+/// Sam's call sheet for one supplier: its delivery record against the requested and the promised
+/// date, its overdue shipments that store orders wait for, the purchase orders due, the backup
 /// suppliers and what to do, with the SCO issue of its "Today" line when it has one.
 /// {asOf, dueFrom, dueTo, lateHours, callShare, backupLeadDays, supplier: {...}, decision: {call,
 /// headline, steps: [...]}, line: {kpi, issue, handled} or null}, or "" for an unknown supplier.
@@ -464,26 +587,47 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 	set period = ..Range(data.dueFrom, data.dueTo), steps = [], name = supplier.name
 	set share = $select(supplier.delivered:(supplier.late * 100) / supplier.delivered, 1:0)
 	set record = ..N(supplier.late)_" of "_..N(supplier.delivered)_" deliveries arrived more than "_data.lateHours_" h after the requested time ("_$fnumber(share, ",", 1)_" percent)."
-	if supplier.call {
-		set headline = "Call "_name_" today"
-		do steps.%Push("Call "_name_" now: confirm the "_..N(supplier.dueOrders)_" open purchase "_..Plural(supplier.dueOrders, "order")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_", "_..N(supplier.dueUnits)_" units). "_record)
+	set due = ..N(supplier.dueOrders)_" open purchase "_..Plural(supplier.dueOrders, "order")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_", "_..N(supplier.dueUnits)_" units)"
+	set held = supplier.blocking.%Size()
+	// an overdue shipment that store orders wait for: the first thing to ask about
+	set iter = supplier.blocking.%GetIterator()
+	while iter.%GetNext(.k, .h) {
+		set step = "Call "_name_" now about shipment "_h.short_": "_..N(h.units)_" "_h.name_", promised for "_..Short(h.promised)_", "_h.daysOverdue_" "_..Plural(h.daysOverdue, "day")_" overdue"
+		if h.km '= "" set step = step_", last position "_..N(h.km)_" km ("_..N(h.miles)_" miles) from the warehouse"
+		set step = step_". "_..N(h.orders)_" store "_..Plural(h.orders, "order")_" due by "_h.shipDayName_" "_$select(h.orders = 1:"waits", 1:"wait")_" for "_..N(h.missing)_" "_h.name_"."
+		do steps.%Push(step)
+		if $data(seen(h.productId)) continue
+		set seen(h.productId) = ""
+		set b = h.backup
+		if $isobject(b) {
+			set amount = $select(b.covers < h.missing:..N(b.covers)_" of the "_..N(h.missing), 1:..N(b.covers))
+			do steps.%Push("If it will not arrive by "_h.shipDayName_", call "_b.name_" ("_..Record(b)_"): it can deliver "_amount_" in "_b.leadTimeDays_" "_..Plural(b.leadTimeDays, "day")_" for USD "_..Usd(b.cost)_".")
+		} else {
+			do steps.%Push("No other supplier with spare capacity can deliver "_h.name_" by "_h.shipDayName_": ask "_name_" for a firm arrival time.")
+		}
+	}
+	if supplier.callLate {
+		do steps.%Push($select(held:"Also confirm the ", 1:"Call "_name_" now: confirm the ")_due_". "_record)
 		set iter = supplier.backupCalls.%GetIterator()
 		while iter.%GetNext(.k, .call) {
 			set first = call.items.%Get(0)
-			do steps.%Push("If "_name_" cannot confirm, call "_call.name_" ("_$fnumber(call.latePct, ",", 1)_" percent late): it can cover "_..N(call.units)_" units of "_..N(call.parts)_" "_..Plural(call.parts, "part")_" within "_call.leadTimeDays_" "_..Plural(call.leadTimeDays, "day")_", starting with "_..N(first.covers)_" "_first.name_".")
+			do steps.%Push("If "_name_" cannot confirm, call "_call.name_" ("_..Record(call)_"): it can cover "_..N(call.units)_" units of "_..N(call.parts)_" "_..Plural(call.parts, "part")_" within "_call.leadTimeDays_" "_..Plural(call.leadTimeDays, "day")_", starting with "_..N(first.covers)_" "_first.name_".")
 		}
 		if supplier.noBackup.%Size() {
 			set names = "", units = 0, iter = supplier.noBackup.%GetIterator()
 			while iter.%GetNext(.k, .item) { set names = names_$select(names = "":"", 1:", ")_item.name, units = units + item.units }
 			do steps.%Push("No other supplier can deliver "_names_" ("_..N(units)_" units) within "_data.backupLeadDays_" days: ask "_name_" for firm dates.")
 		}
+	} elseif held && supplier.dueOrders {
+		do steps.%Push("Also confirm the "_due_". "_record)
+	} elseif held {
+		do steps.%Push("Nothing else is due from "_name_" "_period_". "_record)
 	} elseif supplier.dueOrders {
-		set headline = "No call needed"
-		do steps.%Push("No call needed: "_$fnumber(share, ",", 1)_" percent of "_name_"'s deliveries were late, under the "_(data.callShare * 100)_" percent threshold. "_..N(supplier.dueOrders)_" "_..Plural(supplier.dueOrders, "order")_" "_$select(supplier.dueOrders = 1:"is", 1:"are")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_").")
+		do steps.%Push("No call needed: "_$fnumber(share, ",", 1)_" percent of "_name_"'s deliveries were late, under the "_(data.callShare * 100)_" percent threshold, and none of its overdue shipments holds up a store order. "_..N(supplier.dueOrders)_" "_..Plural(supplier.dueOrders, "order")_" "_$select(supplier.dueOrders = 1:"is", 1:"are")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_").")
 	} else {
-		set headline = "Nothing due"
 		do steps.%Push("Nothing is due from "_name_" "_period_". "_record)
 	}
+	set headline = $select(supplier.call:"Call "_name_" today", supplier.dueOrders:"No call needed", 1:"Nothing due")
 	set decision = {"headline":(headline), "steps":(steps)}
 	do decision.%Set("call", supplier.call, "boolean")
 	set sheet = {"asOf":(asOf), "dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "period":(period), "lateHours":(data.lateHours), "callShare":(data.callShare), "backupLeadDays":(data.backupLeadDays), "supplier":(supplier), "decision":(decision)}
@@ -507,9 +651,9 @@ ClassMethod PlanLine(basket As %DynamicObject, data As %DynamicObject) As %Dynam
 	set text = ..N(basket.booked)_" units are already booked to ship "_period_", but the demand plan has "_$fnumber(basket.planned, ",", 0)_". "
 	set text = text_"Tell the planner: parts bought to plan will run short."
 	quit {
-		"kpi":"HRCTBasketsAbovePlan", "kind":"plan", "objectType":"Product", "objectId":(basket.id),
+		"kpi":"HRCTBasketsAbovePlan", "kind":"plan", "group":6, "objectType":"Product", "objectId":(basket.id),
 		"title":("Raise the demand plan for "_basket.name), "text":(text),
-		"money":(basket.atRisk), "moneyLabel":"booked above plan, at the basket price",
+		"money":(basket.atRisk), "moneyLabel":"orders booked above the plan, at the basket price",
 		"units":(basket.booked - basket.planned), "how":"how.html#plan",
 		"facts":{"booked":(basket.booked), "planned":(basket.planned), "price":(basket.price), "planFrom":(data.planFrom), "planTo":(data.planTo)}
 	}
@@ -518,16 +662,29 @@ ClassMethod PlanLine(basket As %DynamicObject, data As %DynamicObject) As %Dynam
 ClassMethod HumidityLine(weather As %DynamicObject, stock As %DynamicObject) As %DynamicObject [ Private ]
 {
 	set text = "Relative humidity of "_weather.threshold_" percent or more is forecast for "_weather.humidHours_" of the next "_weather.windowHours_" hours"
-	set text = text_" (peak "_weather.maxRH_" percent"_$select(weather.firstHumidLocal '= "":", from "_weather.firstHumidLocal, 1:"")_"). "
+	set text = text_" (peak "_weather.maxRH_" percent"_$select(weather.firstHumidLocal '= "":", damp from "_weather.firstHumidLocal, 1:"")_"). "
 	set text = text_..N(stock.sensitive.units)_" units of cookies, candy and snacks that can still ship are exposed; move them away from the dock doors. "
 	set text = text_"Source: "_weather.sourceLabel_$select(weather.fetchedLabel '= "":", "_weather.fetchedLabel, 1:"")_"."
 	quit {
-		"kpi":(..#HUMIDITY), "kind":"humidity", "objectType":"Location", "objectId":(weather.locationId),
+		"kpi":(..#HUMIDITY), "kind":"humidity", "group":4, "objectType":"Location", "objectId":(weather.locationId),
 		"title":("Damp air for "_weather.humidHours_" h: move soft goods away from the dock doors"), "text":(text),
-		"money":(stock.sensitive.value), "moneyLabel":"purchase value of shippable soft goods in the building",
+		"money":(stock.sensitive.value), "moneyLabel":"cookies, candy and snacks in the building that can still ship, at purchase value",
 		"units":(stock.sensitive.units), "how":"how.html#humidity",
 		"facts":{"humidHours":(weather.humidHours), "maxRH":(weather.maxRH), "source":(weather.source), "eventKey":(weather.eventKey)}
 	}
+}
+
+/// An amount for a sentence: "132" or "1,974.58".
+ClassMethod Usd(value As %Numeric) As %String [ CodeMode = expression ]
+{
+$select(+value = (+value \ 1):$fnumber(+value, ","), 1:$fnumber(+value, ",", 2))
+}
+
+/// "on time for 94 percent of the dates asked, 56 percent of its own promises" for a supplier entry
+/// with onTimePct and promisedOnTimePct.
+ClassMethod Record(supplier As %DynamicObject) As %String [ CodeMode = expression ]
+{
+"on time for "_$fnumber(supplier.onTimePct, ",", 0)_" percent of the dates asked, "_$fnumber(supplier.promisedOnTimePct, ",", 0)_" percent of its own promises"
 }
 
 /// Number with thousands separators.

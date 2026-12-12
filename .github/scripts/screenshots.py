@@ -4,9 +4,12 @@
 
 Needs Playwright with Chromium. Sam's page uses Basic authentication; the IRIS BI pages use the
 portal's login form, which is filled in once; the Streamlit app needs no login. The stored forecast
-is first switched to the recorded one, so the pictures match the numbers in the README.
+is first switched to the recorded one, so the pictures match the numbers in the README. The last
+picture is the cover (1280 x 640): the logo, the page's first sentence and the top of the page.
 """
 import base64
+import html
+import json
 import os
 import sys
 import urllib.request
@@ -43,6 +46,45 @@ def use_recorded_forecast():
         print('forecast:', response.status)
 
 
+COVER = '''<!doctype html><html><head><meta charset="utf-8"><style>
+body { margin: 0; width: 1280px; height: 640px; overflow: hidden; background: #f6f7f9; color: #1b2230; position: relative;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.left { position: absolute; left: 56px; top: 52px; width: 520px; }
+.left img { width: 400px; display: block; }
+h1 { font-size: 33px; line-height: 1.22; margin: 44px 0 18px; letter-spacing: -0.01em; }
+p { font-size: 20px; line-height: 1.45; color: #5d6676; margin: 0; }
+.shot { position: absolute; left: 632px; top: 52px; width: 960px; border: 1px solid #dfe3ea; border-radius: 10px;
+  box-shadow: 0 14px 44px rgba(27, 34, 48, 0.18); }
+.foot { position: absolute; left: 56px; bottom: 40px; font-size: 16px; color: #5d6676; }
+</style></head><body>
+<div class="left"><img alt="" src="data:image/svg+xml;base64,%(logo)s"><h1>%(headline)s</h1>
+<p>Control Tower shows Sam which orders, which truck, whom to call, and who can deliver instead.</p></div>
+<img class="shot" alt="" src="data:image/png;base64,%(shot)s">
+<div class="foot">An application for InterSystems Supply Chain Orchestrator</div>
+</body></html>'''
+
+
+def headline():
+    request = urllib.request.Request(BASE + '/hrct/api/v1/today')
+    token = base64.b64encode(f'{USER}:{PASSWORD}'.encode()).decode()
+    request.add_header('Authorization', 'Basic ' + token)
+    with urllib.request.urlopen(request, timeout=180) as response:
+        return json.load(response)['headline']
+
+
+def cover(browser, out, top):
+    """docs/cover.png from the logo, the page's own first sentence and the picture of the top of the page."""
+    repo = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+    with open(os.path.join(repo, 'docs', 'logo.svg'), 'rb') as f:
+        logo = base64.b64encode(f.read()).decode()
+    with open(top, 'rb') as f:
+        picture = base64.b64encode(f.read()).decode()
+    page = browser.new_context(viewport={'width': 1280, 'height': 640}).new_page()
+    page.set_content(COVER % {'logo': logo, 'headline': html.escape(headline()), 'shot': picture}, wait_until='load')
+    page.wait_for_timeout(500)
+    shot(page, out, 'cover.png', full=False)
+
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     use_recorded_forecast()
@@ -52,8 +94,13 @@ def main(out):
         desktop = browser.new_context(viewport={'width': 1440, 'height': 900}, http_credentials=credentials)
         page = desktop.new_page()
         page.goto(BASE + '/hrct/ui/', wait_until='networkidle')
+        page.locator('#lines li').first.wait_for(timeout=120000)
         page.wait_for_timeout(4000)
-        shot(page, out, 'control-tower.png')
+        # the README shows the top of the page: the first sentence, the five figures, the first lines
+        page.screenshot(path=os.path.join(out, 'control-tower.png'), full_page=True, clip={'x': 0, 'y': 0, 'width': 1440, 'height': 1180})
+        print('saved', os.path.join(out, 'control-tower.png'))
+        shot(page, out, 'control-tower-full.png')
+        cover(browser, out, os.path.join(out, 'control-tower.png'))
         page.goto(BASE + '/hrct/ui/how.html', wait_until='networkidle')
         shot(page, out, 'how.png')
         page.goto(DASHBOARD, wait_until='networkidle')
@@ -64,12 +111,12 @@ def main(out):
         # Streamlit scrolls inside the page, so a tall window shows each page whole
         streamlit = browser.new_context(viewport={'width': 1440, 'height': 2300})
         page = streamlit.new_page()
-        page.goto(STREAMLIT + '/?supplier=SUP-0002', wait_until='networkidle')
+        page.goto(STREAMLIT + '/?supplier=SUP-0003', wait_until='networkidle')
         page.get_by_text('Whom to call').first.wait_for(timeout=120000)
         page.wait_for_timeout(3000)
         shot(page, out, 'streamlit-supplier-call.png')
         page.goto(STREAMLIT + '/dashboards', wait_until='networkidle')
-        page.get_by_text('Humidity in the next 48 hours').first.wait_for(timeout=120000)
+        page.get_by_text('Humidity in the next 72 hours').first.wait_for(timeout=120000)
         page.wait_for_timeout(4000)
         shot(page, out, 'streamlit-dashboard.png')
         phone = browser.new_context(viewport={'width': 390, 'height': 844}, http_credentials=credentials,

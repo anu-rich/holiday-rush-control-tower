@@ -1,7 +1,9 @@
 /// IRIS BI cube with one fact per product (SC.Data.Product). For the gift baskets (type Product) it
 /// holds the revenue of store orders placed up to the as-of date and the demand plan for the next 28
 /// days next to the units already booked to ship in those days. The issue KPI HRCTBasketsAbovePlan
-/// raises one SCO issue per basket whose booked units exceed the plan.
+/// raises one SCO issue per basket whose booked units exceed the plan. For the parts it holds the
+/// store orders that cannot be packed because the part is short (<method>HRCT.Metrics.Packing</method>);
+/// the issue KPI HRCTPartsBlocking raises one SCO issue per such part.
 Class HRCT.Cube.BasketPlan Extends %DeepSee.CubeDefinition [ DependsOn = (HRCT.AsOf, HRCT.Metrics, HRCT.Actions) ]
 {
 
@@ -40,6 +42,16 @@ XData Cube [ XMLNamespace = "http://www.intersystems.com/deepsee" ]
         sourceExpression="##class(HRCT.Actions).State(&quot;HRCTBasketsAbovePlan&quot;,%source.uid)"/>
     </hierarchy>
   </dimension>
+  <dimension name="PackAction" displayName="Store orders wait for the part" type="data">
+    <hierarchy name="H1">
+      <level name="State" displayName="State"
+        sourceExpression="##class(HRCT.Actions).State(&quot;HRCTPartsBlocking&quot;,%source.uid)"/>
+    </hierarchy>
+  </dimension>
+  <measure name="BlockedOrders" displayName="Store orders that wait for the part"
+    sourceExpression="##class(HRCT.Metrics).PartFact(%source.uid,&quot;orders&quot;)" aggregate="SUM" type="integer"/>
+  <measure name="MissingUnits" displayName="Units missing for the store orders due"
+    sourceExpression="##class(HRCT.Metrics).PartFact(%source.uid,&quot;missing&quot;)" aggregate="SUM" type="number"/>
   <measure name="Revenue" displayName="Revenue (USD)"
     sourceExpression="##class(HRCT.Metrics).BasketFact(%source.uid,&quot;revenue&quot;)" aggregate="SUM" type="number"/>
   <measure name="PlannedUnits" displayName="Planned units, next 28 days"

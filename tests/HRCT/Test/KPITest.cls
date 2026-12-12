@@ -19,8 +19,8 @@ Method TestDefinitions()
 		set code = ##class(HRCT.Util.SCORest).Call("GET", ##class(HRCT.Util.SCORest).Prefix()_"/scbi/v1/kpi/values/"_def.name, , .body, .error)
 		do $$$AssertEquals(code, 200, def.name_" value through SCO: "_$extract(body, 1, 200))
 	}
-	do $$$AssertEquals(count, 9, "nine KPIs")
-	do $$$AssertEquals(issueKpis, 4, "four of them raise issues")
+	do $$$AssertEquals(count, 11, "eleven KPIs")
+	do $$$AssertEquals(issueKpis, 5, "five of them raise issues")
 }
 
 Method TestValuesMatchTheMetrics()
@@ -29,6 +29,8 @@ Method TestValuesMatchTheMetrics()
 	set revenue = ..Value("HRCTBasketRevenue"), expected = ##class(HRCT.Metrics).Baskets().revenue
 	do $$$AssertTrue((revenue '= "") && ($zabs(revenue - expected) < 1), "revenue by basket: SCO "_revenue_", application "_expected)
 	do $$$AssertEquals(..Value("HRCTSupplierLatePct"), 18, "SCO rounds 17.16 percent up to 18")
+	do $$$AssertEquals(..Value("HRCTSupplierLatePromisedPct"), 41, "SCO rounds 40.37 percent up to 41")
+	do $$$AssertEquals(..Value("HRCTPartsBlocking"), ##class(HRCT.Metrics).Packing().parts.%Size(), "parts that store orders wait for")
 }
 
 ClassMethod Value(name As %String) As %String

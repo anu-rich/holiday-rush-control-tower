@@ -8,17 +8,39 @@ Method TestRecordedForecastComesOverHttp()
 {
 	set url = ##class(HRCT.Weather.Forecast).RecordedUrl()
 	do $$$AssertTrue(url [ "://", "WEATHER_RECORDED_URL or the default points to a web service: "_url)
-	set data = {}.%FromJSON(##class(HRCT.Weather.Forecast).Fetch("recorded", "40.26407", "-76.79541", url, "test"))
+	set data = {}.%FromJSON(##class(HRCT.Weather.Forecast).Fetch("recorded", "40.26407", "-76.79541", url, "test", "2026-12-11"))
 	do $$$AssertEquals(data.source, "recorded", "the weather container answered ("_data.attempts.%ToJSON()_")")
-	do $$$AssertEquals(data.start, "2026-12-01 10:00:00", "the hour the forecast was recorded")
-	do $$$AssertEquals(data.hours.%Size(), 72)
-	set from = ##class(HRCT.Util.SQL).Seconds(data.start), to = from + (48 * 3600), humid = 0
+	do $$$AssertEquals(data.start, "2026-12-11 23:00:00", "the evening of the as-of date")
+	do $$$AssertEquals(data.note, "recorded forecast of 2026-12-12")
+	do $$$AssertEquals(data.hours.%Size(), 96, "the day before the window and its 72 hours")
+	do $$$AssertEquals(..Humid(data), 19, "19 of the 72 hours from the evening of Dec 11 reach 85 percent")
+	// another as-of date: the same hours, moved by whole days
+	set moved = {}.%FromJSON(##class(HRCT.Weather.Forecast).Fetch("recorded", "40.26407", "-76.79541", url, "test", "2026-12-20"))
+	do $$$AssertEquals(moved.start, "2026-12-20 23:00:00")
+	do $$$AssertEquals(moved.note, "recorded forecast of 2026-12-12, moved by 9 days to the as-of date")
+	do $$$AssertEquals(..Humid(moved), 19)
+}
+
+/// Hours at 85 percent or more among the 72 hours from the start of a fetched forecast.
+ClassMethod Humid(data As %DynamicObject) As %Integer
+{
+	set from = ##class(HRCT.Util.SQL).Seconds(data.start), to = from + (72 * 3600), humid = 0
 	set iter = data.hours.%GetIterator()
 	while iter.%GetNext(.k, .h) {
 		set t = ##class(HRCT.Util.SQL).Seconds(h.t)
 		if (t >= from) && (t < to) && (h.rh >= 85) set humid = humid + 1
 	}
-	do $$$AssertEquals(humid, 17, "17 of the 48 hours from the recording reach 85 percent")
+	quit humid
+}
+
+Method TestDefaultSource()
+{
+	set setting = $zstrip($system.Util.GetEnviron("WEATHER_SOURCE"), "<>W")
+	set expected = $select(setting '= "":##class(HRCT.Weather.Forecast).Normalize(setting), ##class(HRCT.AsOf).Setting() = "today":"auto", 1:"recorded")
+	do $$$AssertEquals(##class(HRCT.Weather.Forecast).DefaultSource(), expected, "a fixed as-of date replays the recording of that weekend")
+	do $$$AssertNotTrue(##class(HRCT.Weather.Forecast).ClosedByForecast("HRCT-HUMID-1999-01-01"))
+	do $$$AssertTrue(##class(HRCT.Weather.Forecast).ClosedByForecast("HRCT-HUMID-1999-01-01", 1))
+	do $$$AssertNotTrue(##class(HRCT.Weather.Forecast).ClosedByForecast("HRCT-HUMID-1999-01-01", 0))
 }
 
 Method TestLocalTime()
@@ -50,7 +72,7 @@ Method TestPipelineInstalled()
 	do $$$AssertTrue(##class(HRCT.Weather.Setup).ItemConfigured(), "forecast service in SCO's production")
 	set summary = ##class(HRCT.Weather.Forecast).Summary()
 	do $$$AssertTrue(summary.available, "a forecast is stored ("_summary.source_")")
-	do $$$AssertEquals(summary.hours.%Size(), 48, "48 hours in the window")
+	do $$$AssertEquals(summary.hours.%Size(), 72, "72 hours in the window")
 }
 
 }

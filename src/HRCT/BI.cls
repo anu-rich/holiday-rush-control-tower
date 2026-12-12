@@ -27,8 +27,8 @@ ClassMethod Pivots() As %DynamicArray
 		 "control":{"label":"Carrier", "property":"[Carrier].[H1].[Name]"}},
 		{"name":"Revenue and demand plan by basket", "cube":"HRCTBasketPlan", "chart":"barChart", "row":5, "col":4,
 		 "mdx":"SELECT {[Measures].[Revenue],[Measures].[PlannedValue],[Measures].[BookedValue]} ON 0, NON EMPTY [Product].[H1].[Name].Members ON 1 FROM [HRCTBasketPlan] %FILTER [ProductType].[H1].[Type].&[Product]"},
-		{"name":"Humidity in the next 48 hours", "cube":"HRCTHumidity", "chart":"lineChart", "row":5, "col":8,
-		 "mdx":"SELECT [Measures].[RelativeHumidity] ON 0, NON EMPTY [Hour].[H1].[Hour].Members ON 1 FROM [HRCTHumidity] %FILTER [Window].[H1].[Window].&[Next48h]",
+		{"name":"Humidity in the next 72 hours", "cube":"HRCTHumidity", "chart":"lineChart", "row":5, "col":8,
+		 "mdx":"SELECT [Measures].[RelativeHumidity] ON 0, NON EMPTY [Hour].[H1].[Hour].Members ON 1 FROM [HRCTHumidity] %FILTER [Window].[H1].[Window].&[Next72h]",
 		 "note":"Weather data by <a href=\"https://open-meteo.com/\" target=\"_blank\">Open-Meteo.com</a>, licensed under <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\">CC BY 4.0</a>. When Open-Meteo cannot be reached: US National Weather Service (public domain)."}
 	]
 }

@@ -1,7 +1,7 @@
 {
-  "name": "HRCTHumidHours48h",
-  "label": "Damp hours in the next 48 h",
-  "description": "Forecast hours in the next 48 hours with relative humidity of 85 percent or more at the distribution center.",
+  "name": "HRCTHumidHours72h",
+  "label": "Damp hours in the next 72 h",
+  "description": "Forecast hours in the next 72 hours with relative humidity of 85 percent or more at the distribution center.",
   "type": "DeepSee",
   "baseObject": "HumidityReading",
   "status": "Active",
@@ -14,7 +14,7 @@
     "kpiMeasure": "%COUNT",
     "valueType": "raw",
     "kpiConditions": [
-      "[Window].[H1].[Window].&[Next48h]",
+      "[Window].[H1].[Window].&[Next72h]",
       "[Band].[H1].[Band].&[Humid]"
     ],
     "kpiDimensions": [

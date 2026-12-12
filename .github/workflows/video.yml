@@ -28,7 +28,7 @@ jobs:
       - name: Browser and encoder
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg > /dev/null
+          sudo apt-get install -y -qq ffmpeg fonts-inter > /dev/null
           python3 -m venv "$RUNNER_TEMP/pw"
           "$RUNNER_TEMP/pw/bin/pip" install --quiet playwright==1.49.1
           "$RUNNER_TEMP/pw/bin/python" -m playwright install chromium

@@ -35,6 +35,11 @@ Method TestCubesMatchMetrics()
 	do $$$AssertEquals(..Mdx("SELECT [Measures].[Value] ON 0 FROM [HRCTLotExpiry]"), stock.totalValue, "purchase value of the lots")
 	set baskets = ##class(HRCT.Metrics).Baskets(asOf)
 	do $$$AssertEquals(..Mdx("SELECT [Measures].[Revenue] ON 0 FROM [HRCTBasketPlan]"), baskets.revenue, "revenue")
+	set packing = ##class(HRCT.Metrics).Packing(asOf), (missing, blocked) = 0, iter = packing.parts.%GetIterator()
+	while iter.%GetNext(.k, .part) { set missing = missing + part.missing, blocked = blocked + part.orders }
+	do $$$AssertEquals(..Mdx("SELECT [Measures].[MissingUnits] ON 0 FROM [HRCTBasketPlan]"), missing, "units missing for the store orders due")
+	do $$$AssertEquals(..Mdx("SELECT [Measures].[BlockedOrders] ON 0 FROM [HRCTBasketPlan]"), blocked, "store orders that wait for a part")
+	do $$$AssertEquals(..Mdx("SELECT [Measures].[LatePromised] ON 0 FROM [HRCTSupplierRisk]"), suppliers.latePromised, "deliveries after the promised time")
 }
 
 /// The cubes of the supplier call page agree with HRCT.Metrics and with SQL.

@@ -39,7 +39,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual([len(row) for row in self.board.rows()], [3, 3], 'two rows of three widgets')
         carrier = self.widget('Late store orders by store and carrier')
         self.assertEqual([(c.label, c.target_property) for c in carrier.controls], [('Carrier', '[Carrier].[H1].[Name]')])
-        self.assertIn('Open-Meteo.com', self.widget('Humidity in the next 48 hours').sidebar)
+        self.assertIn('Open-Meteo.com', self.widget('Humidity in the next 72 hours').sidebar)
 
     def test_every_widget_runs(self):
         for w in self.board.widgets:

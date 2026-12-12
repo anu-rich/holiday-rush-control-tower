@@ -102,7 +102,7 @@ class ApplicationTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('text/html', headers.get('Content-Type', ''))
         self.assertIn('<title>Holiday Rush Control Tower</title>', body)
-        for name in ('app.js', 'style.css', 'how.html'):
+        for name in ('app.js', 'style.css', 'how.html', 'favicon.svg'):
             status, _, _ = call('GET', APP + '/ui/' + name)
             self.assertEqual(status, 200, name)
         status, _, _ = call('GET', APP + '/ui/..%2Fkpi%2FHRCTSuppliersToCall.json')
@@ -203,10 +203,15 @@ class TilesTest(unittest.TestCase):
         self.assertEqual(figures['delivered'], totals['delivered'])
         self.assertEqual(figures['late'], totals['late'])
         self.assertAlmostEqual(figures['onTimePct'], round(100 * (totals['delivered'] - totals['late']) / totals['delivered'], 2))
+        self.assertEqual(figures['latePromised'], totals['latePromised'])
+        kept = round(100 * (totals['delivered'] - totals['latePromised']) / totals['delivered'], 2)
+        self.assertAlmostEqual(figures['promisedOnTimePct'], kept)
+        self.assertAlmostEqual(tile(self.tiles, 'suppliers')['value'], kept, msg='the big number: deliveries that kept the promised date')
+        self.assertEqual((kept, figures['onTimePct']), (59.63, 82.84))
         bars = {b['label']: b for b in tile(self.tiles, 'suppliers')['bars']}
         for s in oracle.suppliers(ASOF):
-            self.assertAlmostEqual(bars[s['name']]['value'], round(100 * s['latePct'], 2), msg=s['name'])
-            self.assertEqual(bars[s['name']]['flag'], s['call'], s['name'])
+            self.assertAlmostEqual(bars[s['name']]['value'], 100 * s['latePct'], places=3, msg=s['name'])
+            self.assertEqual(bars[s['name']]['flag'], s['latePct'] >= oracle.CALL_SHARE and s['dueOrders'] > 0, s['name'])
 
     def test_stock(self):
         bands, _ = oracle.stock_bands(ASOF)
@@ -225,9 +230,15 @@ class TilesTest(unittest.TestCase):
         self.assertAlmostEqual(figures['value'], late['value'], places=2)
         self.assertEqual(figures['notShipped'], late['notShipped'])
         self.assertEqual(figures['etaPassed'], late['etaPassed'])
-        bars = {b['label']: b['value'] for b in tile(self.tiles, 'orders')['bars']}
-        for carrier, count in late['byCarrier'].items():
-            self.assertEqual(bars[carrier], count, carrier)
+        packing = oracle.packing(ASOF)
+        t = tile(self.tiles, 'orders')
+        self.assertEqual(t['title'], 'Store orders due by Monday')
+        self.assertEqual(t['value'], packing['blocked'])
+        self.assertEqual((figures['due'], figures['packable'], figures['blocked']), (packing['due'], packing['packable'], packing['blocked']))
+        self.assertAlmostEqual(figures['blockedValue'], packing['blockedValue'], places=2)
+        self.assertEqual(figures['missingUnits'], sum(part['missing'] for part in packing['parts']))
+        self.assertEqual({b['label']: b['value'] for b in t['bars']},
+                         {'Can be packed': packing['packable'], 'Waiting for a part': packing['blocked']})
 
     def test_baskets(self):
         expected = {b['name']: b for b in oracle.baskets(ASOF)}
@@ -241,7 +252,7 @@ class TilesTest(unittest.TestCase):
     def test_humidity_tile_agrees_with_its_own_series(self):
         t = tile(self.tiles, 'humidity')
         series = t.get('series') or []
-        self.assertEqual(len(series), 48, t)
+        self.assertEqual(len(series), 72, t)
         self.assertEqual(t['value'], sum(1 for p in series if p['value'] >= 85))
 
 
@@ -255,6 +266,13 @@ class KpiTest(unittest.TestCase):
         self.assertEqual(value['details']['baseValue'], totals['delivered'])
         self.assertEqual(value['value'], math.ceil(100 * totals['late'] / totals['delivered']), 'SCO rounds percentages up')
 
+    def test_supplier_late_pct_against_the_promised_date(self):
+        totals = oracle.supplier_totals(ASOF)
+        value = kpi('HRCTSupplierLatePromisedPct')
+        self.assertEqual(value['details']['rawValue'], totals['latePromised'])
+        self.assertEqual(value['details']['baseValue'], totals['delivered'])
+        self.assertEqual(value['value'], math.ceil(100 * totals['latePromised'] / totals['delivered']), 'SCO rounds percentages up')
+
     def test_expiring_units_pct(self):
         bands, _ = oracle.stock_bands(ASOF)
         total = sum(b['units'] for b in bands.values())
@@ -267,13 +285,67 @@ class KpiTest(unittest.TestCase):
         self.assertAlmostEqual(kpi('HRCTBasketRevenue')['value'], sum(b['revenue'] for b in oracle.baskets(ASOF)), delta=1)
         self.assertEqual(kpi('HRCTSuppliersToCall')['value'], sum(1 for s in oracle.suppliers(ASOF) if s['call']))
         self.assertEqual(kpi('HRCTBasketsAbovePlan')['value'], sum(1 for b in oracle.baskets(ASOF) if b['above']))
+        self.assertEqual(kpi('HRCTPartsBlocking')['value'], len(oracle.packing(ASOF)['parts']))
 
-    def test_kpis_endpoint_lists_all_nine(self):
+    def test_kpis_endpoint_lists_all_eleven(self):
         body = get('/kpis')
         names = {k['name'] for k in body['kpis']}
-        self.assertEqual(len(names), 9, names)
+        self.assertEqual(len(names), 11, names)
         for k in body['kpis']:
             self.assertEqual(k['httpStatus'], 200, k)
+
+
+class PackingTest(unittest.TestCase):
+    """GET /packing: which store orders can be packed and which part stops the others, against the oracle."""
+
+    def check(self, as_of, body):
+        want = oracle.packing(as_of)
+        self.assertEqual(body['shipDay'], want['shipDay'], as_of)
+        for key in ('due', 'packable', 'blocked', 'packableWithMissing', 'stores'):
+            self.assertEqual(body[key], want[key], (as_of, key))
+        for key in ('packableValue', 'blockedValue'):
+            self.assertAlmostEqual(body[key], want[key], places=2, msg=(as_of, key))
+        self.assertEqual((body['late']['orders'], body['late']['packable']), (want['late'], want['latePackable']), as_of)
+        self.assertAlmostEqual(body['late']['value'], want['lateValue'], places=2, msg=as_of)
+        self.assertEqual([o['orderId'] for o in body['blockedOrders']], want['blockedOrders'], (as_of, 'the orders that wait, in the order they are served'))
+        self.assertEqual([part['productId'] for part in body['parts']], [part['productId'] for part in want['parts']], as_of)
+        for got, part in zip(body['parts'], want['parts']):
+            where = (as_of, part['productId'])
+            self.assertEqual((got['usable'], got['needed'], got['missing'], got['orders']),
+                             (part['usable'], part['needed'], part['missing'], part['orders']), where)
+            self.assertAlmostEqual(got['value'], part['value'], places=2, msg=where)
+            self.assertEqual([(s['uid'], s['supplierId'], s['units'], s['promised'], s['overdue']) for s in got['shipments']],
+                             [(s['uid'], s['supplierId'], s['units'], s['promised'], s['overdue']) for s in part['shipments']], where)
+            for mine, theirs in zip(got['shipments'], part['shipments']):
+                self.assertEqual(mine['km'], None if theirs['km'] is None else int(theirs['km'] + 0.5), (where, mine['uid']))
+            if part['backup'] is None:
+                self.assertIsNone(got['backup'], where)
+            else:
+                self.assertEqual((got['backup']['supplierId'], got['backup']['covers'], got['backup']['leadTimeDays']),
+                                 (part['backup']['supplierId'], part['backup']['covers'], part['backup']['lead']), where)
+                self.assertAlmostEqual(got['backup']['cost'], part['backup']['cost'], places=2, msg=where)
+
+    def test_the_snapshot_day(self):
+        body = get('/packing')
+        self.check(ASOF, body)
+        # the figures of the page's first sentence, written out
+        self.assertEqual((body['due'], body['packable'], body['blocked'], body['packableWithMissing']), (140, 117, 23, 140))
+        self.assertEqual((body['blockedValue'], body['late']['orders'], body['late']['packable']), (1974.58, 82, 82))
+        part = body['parts'][0]
+        self.assertEqual((part['productId'], part['usable'], part['needed'], part['missing']), ('PART001', 70, 120, 50))
+        first = part['shipments'][0]
+        self.assertEqual((first['short'], first['supplierName'], first['units'], first['promised'], first['daysOverdue'], first['km'], first['miles']),
+                         ('d9882c88', 'Cocoa Ridge Chocolatiers', 440, '2026-12-09', 2, 55, 34))
+        self.assertEqual((part['backup']['name'], part['backup']['covers'], part['backup']['leadTimeDays'], part['backup']['cost']),
+                         ('North Pole Confections', 50, 2, 132))
+
+    def test_other_days(self):
+        for as_of in ('2026-12-09', '2026-12-10', '2026-12-20'):
+            self.check(as_of, get('/packing?asOf=' + as_of))
+
+    def test_bad_date(self):
+        status, _, _ = call('GET', API + '/packing?asOf=2026-13-01')
+        self.assertEqual(status, 400)
 
 
 class TodayTest(unittest.TestCase):
@@ -289,10 +361,48 @@ class TodayTest(unittest.TestCase):
         for (_, _, money), (_, _, want) in zip(got, expected):
             self.assertAlmostEqual(money, want, places=2)
 
-    def test_ranked_by_money(self):
-        money = [line['money'] for line in self.today['lines']]
-        self.assertEqual(money, sorted(money, reverse=True))
-        self.assertEqual([line['rank'] for line in self.today['lines']], list(range(1, len(money) + 1)))
+    def test_what_stops_shipping_comes_first(self):
+        lines = self.today['lines']
+        self.assertEqual([line['rank'] for line in lines], list(range(1, len(lines) + 1)))
+        groups = [line['group'] for line in lines]
+        self.assertEqual(groups, sorted(groups), 'cannot be packed, late orders, suppliers, damp air, stock, plan')
+        self.assertEqual(lines[0]['kind'], 'blocked')
+        for line in lines:
+            self.assertTrue(line['moneyLabel'], line['title'])
+
+    def test_headline_and_the_line_behind_it(self):
+        packing = oracle.packing(ASOF)
+        part = packing['parts'][0]
+        name = oracle.products()[part['productId']]['Name']
+        self.assertEqual(self.today['headline'], '%d of the %d store orders due by Monday cannot be packed: %d %s are missing.'
+                         % (packing['blocked'], packing['due'], part['missing'], name))
+        self.assertEqual(self.today['headline'], '23 of the 140 store orders due by Monday cannot be packed: 50 Candy Canes (12 ct) are missing.')
+        self.assertEqual(self.today['headlineDetail'], 'Shipment d9882c88 from Cocoa Ridge Chocolatiers carries 440 and was promised for Dec 9. '
+                         'North Pole Confections can deliver 50 in 2 days for USD 132. With the missing units in the building, all 140 orders can go.')
+        line = self.today['lines'][0]
+        self.assertEqual(line['title'], '23 store orders wait for 50 Candy Canes (12 ct)')
+        self.assertEqual(line['text'], '140 store orders are due to ship by Monday, Dec 14; stock covers 117. 23 cannot be packed: the orders due need '
+                         '120 Candy Canes (12 ct), 70 can ship, 50 are missing. Shipment d9882c88 from Cocoa Ridge Chocolatiers carries 440; it was '
+                         'promised for Dec 9 and its last position is 55 km (34 miles) from the warehouse: call them today.')
+        self.assertEqual(line['backup'], 'If it will not arrive by Monday: North Pole Confections can deliver 50 in 2 days for USD 132.')
+        self.assertEqual(line['callSupplier'], 'SUP-0003')
+        self.assertAlmostEqual(line['money'], packing['blockedValue'], places=2)
+
+    def test_late_orders_line(self):
+        packing, late = oracle.packing(ASOF), oracle.late_store_orders(ASOF)
+        line = next(line for line in self.today['lines'] if line['kind'] == 'orders')
+        self.assertEqual(line['title'], 'Pack the %d late store orders today; chase %d that are on trucks' % (packing['latePackable'], late['inTransit']))
+        self.assertEqual(line['title'], 'Pack the 82 late store orders today; chase 87 that are on trucks')
+        self.assertIn('82 store orders are past the committed ship date with goods still to pack (USD 4,909); stock covers all 82: pack them today.', line['text'])
+
+    def test_cocoa_ridge_line(self):
+        """The supplier whose overdue truck carries the missing part gets a call, whatever its record."""
+        line = next(line for line in self.today['lines'] if line['objectId'] == 'SUP-0003')
+        self.assertEqual(line['title'], 'Call Cocoa Ridge Chocolatiers')
+        self.assertTrue(line['text'].startswith('Shipment d9882c88 with 440 Candy Canes (12 ct) was promised for Dec 9 and has not arrived; '
+                                                '23 store orders wait for the part. 29 of 276 deliveries'), line['text'])
+        suppliers = [line['objectId'] for line in self.today['lines'] if line['kind'] == 'supplier']
+        self.assertEqual(suppliers[0], 'SUP-0003', 'the supplier that holds up store orders is the first call')
 
     def test_golden_oven_line_reads_as_planned(self):
         line = next(line for line in self.today['lines'] if line['objectId'] == 'SUP-0002')
@@ -320,9 +430,16 @@ class TodayTest(unittest.TestCase):
             self.assertEqual(line['backup'], 'If they cannot confirm: %s can cover %s units of %d parts within 2 days, %s %s units of %d parts.'
                              % (names[first[0]], '{:,}'.format(int(first[1])), first[2], names[second[0]], '{:,}'.format(int(second[1])), second[2]))
 
+    def test_part_issue_raised_by_the_kpi(self):
+        open_issues = [i for i in sco_issues('HRCTPartsBlocking') if i.get('status') != 'closed']
+        self.assertEqual([i['impactedObjectId'] for i in open_issues], ['PART001'])
+        self.assertEqual(open_issues[0].get('triggerType'), 'KPI')
+        self.assertEqual(open_issues[0].get('impactedObjectType'), 'Product')
+
     def test_supplier_issues_raised_by_the_kpi(self):
         open_issues = [i for i in sco_issues('HRCTSuppliersToCall') if i.get('status') != 'closed']
-        self.assertEqual(sorted(i['impactedObjectId'] for i in open_issues), ['SUP-0002', 'SUP-0005'])
+        self.assertEqual(sorted(i['impactedObjectId'] for i in open_issues), sorted(s['id'] for s in oracle.suppliers(ASOF) if s['call']))
+        self.assertEqual(sorted(i['impactedObjectId'] for i in open_issues), ['SUP-0002', 'SUP-0003', 'SUP-0005'])
         for issue in open_issues:
             self.assertEqual(issue.get('triggerType'), 'KPI')
             self.assertEqual(issue.get('impactedObjectType'), 'Supplier')
@@ -361,6 +478,34 @@ class SupplierCallSheetTest(unittest.TestCase):
         self.assertEqual(len(steps), 1 + len(sheet['supplier']['backupCalls']) + (1 if sheet['supplier']['noBackup'] else 0))
         self.assertIsNotNone(sheet['line'], 'the supplier line has its SCO issue')
 
+    def test_cocoa_ridge_chocolatiers(self):
+        """Late on 10.5 percent of its deliveries, under the threshold, but its overdue truck carries the
+        candy canes that 23 store orders wait for: call today."""
+        sheet = get('/suppliers/SUP-0003')
+        self.assertTrue(sheet['decision']['call'])
+        self.assertFalse(sheet['supplier']['callLate'])
+        self.assertEqual(sheet['decision']['headline'], 'Call Cocoa Ridge Chocolatiers today')
+        steps = sheet['decision']['steps']
+        self.assertEqual(steps[0], 'Call Cocoa Ridge Chocolatiers now about shipment d9882c88: 440 Candy Canes (12 ct), promised for Dec 9, '
+                         '2 days overdue, last position 55 km (34 miles) from the warehouse. 23 store orders due by Monday wait for 50 Candy Canes (12 ct).')
+        self.assertEqual(steps[1], 'If it will not arrive by Monday, call North Pole Confections (on time for 94 percent of the dates asked, '
+                         '56 percent of its own promises): it can deliver 50 in 2 days for USD 132.')
+        self.assertTrue(steps[2].startswith('Also confirm the 14 open purchase orders due Dec 12-18 (USD 39,985'), steps[2])
+        self.assertEqual(len(steps), 3)
+        self.assertEqual([(b['uid'][:8], b['productId']) for b in sheet['supplier']['blocking']], [('d9882c88', 'PART001')])
+        self.assertIsNotNone(sheet['line'], 'the supplier line has its SCO issue')
+
+    def test_both_dates(self):
+        """On time against the date asked and against the supplier's own promise, for every supplier."""
+        want = {'SUP-0001': (94.41, 55.59), 'SUP-0002': (63.7, 56.51), 'SUP-0003': (89.49, 67.03),
+                'SUP-0004': (92.66, 61.78), 'SUP-0005': (59.55, 57.3), 'SUP-0006': (97.4, 60.22)}
+        for s in oracle.suppliers(ASOF):
+            got = get('/suppliers/' + s['id'])['supplier']
+            asked = round(100 * (s['delivered'] - s['late']) / s['delivered'], 2)
+            promised = round(100 * (s['delivered'] - s['latePromised']) / s['delivered'], 2)
+            self.assertEqual((got['onTimePct'], got['promisedOnTimePct']), (asked, promised), s['name'])
+            self.assertEqual((asked, promised), want[s['id']], s['name'])
+
     def test_every_supplier(self):
         calls = {s['id']: s['call'] for s in oracle.suppliers(ASOF)}
         for supplier, call in calls.items():
@@ -385,20 +530,24 @@ class WeatherRecordedTest(unittest.TestCase):
     def test_recorded_forecast(self):
         status, _, body = call('POST', API + '/weather/refresh?source=recorded')
         self.assertEqual(status, 200, body)
-        start, hours = oracle.fixture_hours()
+        start, hours = oracle.fixture_hours(ASOF)
         window = oracle.humidity_window(start, hours)
+        self.assertEqual((window['humidHours'], window['maxRH'], window['firstHumid']), (19, 97, '2026-12-14 06:00:00'))
+        self.assertEqual(body['start'], start, 'the window starts on the evening of the as-of date')
+        self.assertEqual(body['firstHumid'], window['firstHumid'], 'the start of the damp spell')
+        self.assertEqual(body['firstHumidLocal'], 'Mon Dec 14, 01:00 EST')
         self.assertEqual(body['source'], 'recorded', body.get('attempts'))
         self.assertIn('replayed by the weather container', body['sourceLabel'])
         self.assertEqual(body['humidHours'], window['humidHours'])
         self.assertEqual(body['maxRH'], window['maxRH'])
-        self.assertEqual(len(body['hours']), 48)
+        self.assertEqual(len(body['hours']), 72)
         self.assertTrue(body['alert'])
-        self.assertEqual(kpi('HRCTHumidHours48h')['value'], window['humidHours'])
+        self.assertEqual(kpi('HRCTHumidHours72h')['value'], window['humidHours'])
         today = get('/today')
         line = next(line for line in today['lines'] if line['kind'] == 'humidity')
         _, sensitive = oracle.stock_bands(ASOF)
         self.assertAlmostEqual(line['money'], sensitive['value'], places=2)
-        self.assertEqual(line['issue']['uid'], 'HRCT-HUMID-2026-12-01')
+        self.assertEqual(line['issue']['uid'], 'HRCT-HUMID-2026-12-14')
         expected = oracle.today(ASOF, humid_hours=window['humidHours'])
         self.assertEqual([(l['kind'], l['objectId']) for l in today['lines']], [(k, o) for k, o, _ in expected])
 
@@ -480,6 +629,10 @@ class ZZChangeAsOfTest(unittest.TestCase):
         self.assertEqual([(l['kind'], l['objectId']) for l in lines if l['kind'] != 'humidity'], expected)
         for line in lines:
             self.assertIsNotNone(line['issue'], ('2026-12-20', line['title']))
+        humidity = [line for line in lines if line['kind'] == 'humidity']
+        if humidity:
+            # the recorded forecast moved with the as-of date: the damp spell is 9 days later
+            self.assertEqual(humidity[0]['issue']['uid'], 'HRCT-HUMID-2026-12-23')
         status, _, body = call('PUT', API + '/as-of', {'value': self.original})
         self.assertEqual(status, 200, body)
         self.assertEqual(kpi('HRCTLateStoreOrders')['value'], oracle.late_store_orders(body['date'])['orders'])
@@ -488,12 +641,13 @@ class ZZChangeAsOfTest(unittest.TestCase):
         """SCO raises an issue KPI's issue once per record. A supplier that stops qualifying (its issue
         is closed as no longer valid) and qualifies again gets a follow-up issue, which SCO's issue
         task closes again when it stops qualifying."""
-        calls_dec_20 = {s['id'] for s in oracle.suppliers('2026-12-20') if s['call']}
+        other = '2026-12-08'
+        calls_other = {s['id'] for s in oracle.suppliers(other) if s['call']}
         calls_dec_11 = {s['id'] for s in oracle.suppliers(ASOF) if s['call']}
-        returning = sorted(calls_dec_11 - calls_dec_20)
-        self.assertTrue(returning, 'a supplier that qualifies on Dec 11 but not on Dec 20')
+        returning = sorted(calls_dec_11 - calls_other)
+        self.assertTrue(returning, 'a supplier that qualifies on Dec 11 but not on Dec 8')
         supplier = returning[0]
-        for date in ('2026-12-20', ASOF, '2026-12-20', ASOF):
+        for date in (other, ASOF, other, ASOF):
             status, _, body = call('PUT', API + '/as-of', {'value': date})
             self.assertEqual(status, 200, body)
             issues = {i['uid']: i for i in sco_issues('HRCTSuppliersToCall') if i['impactedObjectId'] == supplier}

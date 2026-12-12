@@ -8,7 +8,15 @@ Rules, for an as-of date D (calendar days, times compared as written in the file
 - A supply shipment is delivered when it has a DeliveryDate on or before D; it is late when it
   arrived more than 8 hours after its RequestedDeliveryDate, early when more than 8 hours before.
 - A supplier gets a call when 20 % or more of its delivered shipments were late and it has purchase
-  orders that are not Closed with a RequestedDeliveryDate from D+1 to D+7.
+  orders that are not Closed with a RequestedDeliveryDate from D+1 to D+7, or when one of its
+  shipments is overdue (not delivered, CommittedDeliveryDate before D) and carries a part that
+  store orders wait for.
+- Packing: the ship day is the next working day after D. A store order is due when its status is
+  Open or PartialShip, its CommittedShipDate is on or before the ship day and something is left to
+  ship (line quantity minus the shipped quantity of that line). It needs quantity left x BOM (rows
+  that are not alternates). A lot can be used when it expires 22 days or more after the ship day.
+  Orders are served by CommittedShipDate, RequestedDeliveryDate, ID; an order gets all its parts
+  or none.
 - A lot is in stock when its quantity is above 0. Days left = expiration date - D. Expired: 0 or
   fewer; too soon to ship: 1 to 21; ship first: 22 to 28 (it leaves the ship window within 7 days).
 - Unit cost of a part = purchase order line value / quantity; basket price = sales order line value
@@ -24,6 +32,7 @@ import csv
 import datetime
 import hashlib
 import json
+import math
 import os
 import urllib.request
 
@@ -41,7 +50,7 @@ DUE_DAYS = 7
 PLAN_DAYS = 28
 SHIP_FIRST_DAYS = 7
 HUMID_RH = 85
-WINDOW_HOURS = 48
+WINDOW_HOURS = 72
 MIN_HUMID_HOURS = 3
 SENSITIVE = ('Candy', 'Cookies', 'Snacks')
 SITE = 'LOC-WARE-001'
@@ -143,6 +152,14 @@ def suppliers(as_of):
         requested = _time(r['RequestedDeliveryDate'])
         hours = (arrived - requested).total_seconds() / 3600 if requested else 0
         s['late' if hours > LATE_HOURS else ('early' if hours < -LATE_HOURS else 'onTime')] += 1
+        promised = _time(r['CommittedDeliveryDate'])
+        if promised and (arrived - promised).total_seconds() / 3600 > LATE_HOURS:
+            s['latePromised'] += 1
+    blocking = collections.defaultdict(list)
+    for part in packing(as_of)['parts']:
+        for shipment in part['shipments']:
+            if shipment['overdue']:
+                blocking[shipment['supplierId']].append((shipment['uid'], part['productId']))
     first, last = day + datetime.timedelta(days=1), day + datetime.timedelta(days=DUE_DAYS)
     due = {}
     for po in rows('purchaseOrders.csv'):
@@ -167,7 +184,8 @@ def suppliers(as_of):
             'dueOrders': s['dueOrders'], 'dueValue': round(value[sid], 2),
             'dueUnits': sum(items[sid].values()),
             'items': sorted(items[sid].items(), key=lambda kv: (-kv[1], kv[0])),
-            'call': late_pct >= CALL_SHARE and s['dueOrders'] > 0,
+            'latePromised': s['latePromised'], 'blocking': sorted(blocking[sid]),
+            'call': (late_pct >= CALL_SHARE and s['dueOrders'] > 0) or bool(blocking[sid]),
         })
     return out
 
@@ -175,7 +193,7 @@ def suppliers(as_of):
 def supplier_totals(as_of):
     t = collections.Counter()
     for s in suppliers(as_of):
-        for k in ('delivered', 'late', 'early', 'onTime'):
+        for k in ('delivered', 'late', 'early', 'onTime', 'latePromised'):
             t[k] += s[k]
     return dict(t)
 
@@ -210,6 +228,137 @@ def due_by_product(as_of, supplier_id):
             units[line['ProductId']] += float(line['Quantity'])
             value[line['ProductId']] += float(line['Value'])
     return {p: (units[p], round(value[p], 2)) for p in units}
+
+
+# ---------------------------------------------------------------- store orders that cannot be packed
+
+def ship_day(as_of):
+    """The next working day after the as-of date (Saturday and Sunday are skipped)."""
+    day = _date(as_of) + datetime.timedelta(days=1)
+    while day.weekday() >= 5:
+        day += datetime.timedelta(days=1)
+    return day
+
+
+def late_shares(as_of):
+    """{supplier id: share of its delivered shipments that arrived more than 8 h after the requested time}."""
+    day = _date(as_of)
+    count, late = collections.Counter(), collections.Counter()
+    for r in rows('supplyShipments.csv'):
+        arrived = _time(r['DeliveryDate'])
+        if arrived is None or arrived.date() > day:
+            continue
+        count[r['SupplierId']] += 1
+        requested = _time(r['RequestedDeliveryDate'])
+        if requested and (arrived - requested).total_seconds() / 3600 > LATE_HOURS:
+            late[r['SupplierId']] += 1
+    return {r['ID']: (late[r['ID']] / count[r['ID']] if count[r['ID']] else 0.0) for r in rows('suppliers.csv')}
+
+
+def _km(a, b):
+    """Great-circle distance in km between two "latitude, longitude" texts."""
+    (lat1, lon1), (lat2, lon2) = ([math.radians(float(x)) for x in p.split(',')] for p in (a, b))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0088 * math.asin(math.sqrt(h))
+
+
+def _allocate(orders, need, stock):
+    """Ids of the orders that get all their parts, served in the given order; {id: parts it is short of}."""
+    left = collections.Counter(stock)
+    packed, short = set(), {}
+    for o in orders:
+        missing = sorted(c for c, n in need[o].items() if left[c] < n)
+        if missing:
+            short[o] = missing
+            continue
+        for c, n in need[o].items():
+            left[c] -= n
+        packed.add(o)
+    return packed, short
+
+
+def packing(as_of):
+    """Which store orders due by the ship day can be packed from usable stock, and which part stops
+    the others: {shipDay, due, packable, blocked, packableValue, blockedValue, late, lateValue,
+    latePackable, packableWithMissing, stores, parts: [{productId, usable, needed, missing, orders,
+    value, shipments: [{uid, supplierId, units, promised, overdue, km}], backup}], blockedOrders}."""
+    day, ship = _date(as_of), ship_day(as_of)
+    usable = collections.Counter()
+    for r in rows('productInventory.csv'):
+        if float(r['Quantity'] or 0) > 0 and r['ExpirationDate'].strip() and (_day(r['ExpirationDate']) - ship).days > SHIP_WINDOW_DAYS:
+            usable[r['ProductId']] += float(r['Quantity'])
+    recipe = collections.defaultdict(collections.Counter)
+    for r in rows('BOM.csv'):
+        if r['Is Alternate'].strip().upper() not in ('YES', 'TRUE', '1'):
+            recipe[r['ProductId']][r['ItemId']] += float(r['Quantity'])
+    shipped = collections.Counter()
+    for r in rows('salesShipmentLines.csv'):
+        shipped[r['OrderLineId']] += float(r['Quantity'])
+    due = {o['ID']: o for o in rows('salesOrders.csv')
+           if o['Status'] in ('Open', 'PartialShip') and _day(o['CommittedShipDate']) and _day(o['CommittedShipDate']) <= ship}
+    need, value = collections.defaultdict(collections.Counter), collections.Counter()
+    for line in rows('salesOrderLines.csv'):
+        left = float(line['Quantity']) - shipped[line['ID']]
+        if line['OrderId'] not in due or left <= 0:
+            continue
+        value[line['OrderId']] += float(line['Value']) / float(line['Quantity']) * left
+        for part, n in (recipe[line['ProductId']] or {line['ProductId']: 1}).items():
+            need[line['OrderId']][part] += n * left
+    orders = sorted(need, key=lambda o: (_day(due[o]['CommittedShipDate']), _day(due[o]['RequestedDeliveryDate']) or datetime.date.min, o))
+    packed, short = _allocate(orders, need, usable)
+    late = [o for o in orders if _day(due[o]['CommittedShipDate']) < day]
+    needed = collections.Counter()
+    for o in orders:
+        needed.update(need[o])
+    blocking = sorted({c for parts in short.values() for c in parts})
+    more = collections.Counter(usable)
+    for c in blocking:
+        more[c] += needed[c] - usable[c]
+    shares, offers = late_shares(as_of), capacity()
+    warehouse = {r['ID']: r['Coordinates'] for r in rows('locations.csv')}
+    on_the_way = {r['ID']: r for r in rows('supplyShipments.csv')
+                  if not (_time(r['DeliveryDate']) and _time(r['DeliveryDate']).date() <= day)}
+    carried = collections.defaultdict(collections.Counter)
+    for line in rows('supplyShipmentLines.csv'):
+        if line['ShipmentId'] in on_the_way:
+            carried[line['ProductId']][line['ShipmentId']] += float(line['Quantity'])
+    parts = []
+    for c in blocking:
+        shipments = []
+        for uid, units in carried[c].items():
+            r = on_the_way[uid]
+            promised = _day(r['CommittedDeliveryDate'])
+            here, there = r['LatestCoordinate'].strip(), warehouse.get(r['DestinationId'], '').strip()
+            shipments.append({'uid': uid, 'supplierId': r['SupplierId'], 'units': units,
+                              'promised': promised.isoformat() if promised else '',
+                              'overdue': bool(promised and promised < day),
+                              'km': _km(here, there) if here and there else None})
+        shipments.sort(key=lambda s: (not s['overdue'], s['promised'], s['uid']))
+        missing = needed[c] - usable[c]
+        overdue = {s['supplierId'] for s in shipments if s['overdue']}
+        best = None
+        for (supplier, part), offer in offers.items():
+            if part != c or supplier in overdue or offer['lead'] > (ship - day).days or shares[supplier] >= CALL_SHARE:
+                continue
+            covers = min(offer['spare'], missing)
+            key = (-covers, shares[supplier], offer['lead'], offer['cost'], supplier)
+            if best is None or key < best[0]:
+                best = (key, supplier, offer, covers)
+        parts.append({
+            'productId': c, 'usable': usable[c], 'needed': needed[c], 'missing': missing,
+            'orders': sum(1 for p in short.values() if c in p),
+            'value': round(sum(value[o] for o, p in short.items() if c in p), 2),
+            'shipments': shipments,
+            'backup': None if best is None else {'supplierId': best[1], 'covers': best[3], 'lead': best[2]['lead'],
+                                                 'unitCost': best[2]['cost'], 'cost': round(best[3] * best[2]['cost'], 2)}})
+    parts.sort(key=lambda p: (-p['value'], p['productId']))
+    return {
+        'shipDay': ship.isoformat(), 'due': len(orders), 'packable': len(packed), 'blocked': len(short),
+        'packableValue': round(sum(value[o] for o in packed), 2), 'blockedValue': round(sum(value[o] for o in short), 2),
+        'late': len(late), 'lateValue': round(sum(value[o] for o in late), 2), 'latePackable': sum(1 for o in late if o in packed),
+        'packableWithMissing': len(_allocate(orders, need, more)[0]),
+        'stores': len({due[o]['CustomerId'] for o in short}), 'parts': parts,
+        'blockedOrders': [o for o in orders if o in short]}
 
 
 # ---------------------------------------------------------------- the application's own dataset
@@ -398,54 +547,69 @@ def baskets(as_of):
 
 # ---------------------------------------------------------------- tile 5 and the humidity line
 
-def fixture_hours():
-    """Hourly (UTC time, relative humidity) pairs of the recorded Open-Meteo forecast."""
+def fixture_hours(as_of='2026-12-11'):
+    """The recorded Open-Meteo values as the application replays them for an as-of date: the window
+    starts at 23:00 UTC of that date (the evening at the warehouse), and for another as-of date than
+    the recording's own the hours move by whole days. Returns the start and (UTC time, relative
+    humidity) pairs."""
     with open(FIXTURE, encoding='utf-8') as f:
         data = json.load(f)
     hourly = data['response']['hourly']
-    start = data['recordedAt'][:13].replace('T', ' ') + ':00:00'
-    hours = [(t.replace('T', ' ')[:16] + ':00', rh) for t, rh in zip(hourly['time'], hourly['relative_humidity_2m'])
-             if rh is not None]
+    shift = _date(as_of) - _date(data['asOf'])
+    start = as_of + ' 23:00:00'
+    hours = [((datetime.datetime.strptime(t[:16], '%Y-%m-%dT%H:%M') + shift).strftime('%Y-%m-%d %H:%M:%S'), rh)
+             for t, rh in zip(hourly['time'], hourly['relative_humidity_2m']) if rh is not None]
     return start, hours
 
 
 def humidity_window(start, hours):
-    """Hours at or above 85 % among the 48 hours from `start`, and the highest value."""
+    """Hours at or above 85 % among the 72 hours from `start`, the highest value, and the start of the
+    damp spell: the first run of 3 or more damp hours in a row (else the first damp hour)."""
     begin = datetime.datetime.strptime(start, '%Y-%m-%d %H:%M:%S')
     end = begin + datetime.timedelta(hours=WINDOW_HOURS)
     window = [(t, rh) for t, rh in hours if begin <= datetime.datetime.strptime(t, '%Y-%m-%d %H:%M:%S') < end]
     humid = [t for t, rh in window if rh >= HUMID_RH]
+    spell, run = None, []
+    for t, rh in window:
+        run = run + [t] if rh >= HUMID_RH else []
+        if len(run) == MIN_HUMID_HOURS and spell is None:
+            spell = run[0]
     return {'hours': len(window), 'humidHours': len(humid), 'maxRH': max((rh for _, rh in window), default=None),
-            'firstHumid': humid[0] if humid else None}
+            'firstHumid': spell or (humid[0] if humid else None)}
 
 
 # ---------------------------------------------------------------- the ranked list
 
 def today(as_of, humid_hours=None):
-    """Action lines ranked by money at risk: (kind, subject, money)."""
+    """Action lines (kind, subject, money) in the order of the page: what stops today's shipping first.
+    1 store orders that wait for a part; 2 late store orders; 3 suppliers to call, those with an
+    overdue shipment that store orders wait for first; 4 damp air; 5 stock; 6 demand plan. Inside a
+    group the larger amount comes first."""
     lines = []
-    bands, sensitive = stock_bands(as_of)
-    clear = bands['expired']['value'] + bands['window']['value']
-    if bands['expired']['units'] or bands['window']['units']:
-        lines.append(('stock', SITE, round(clear, 2)))
-    for s in suppliers(as_of):
-        if s['call']:
-            lines.append(('supplier', s['id'], s['dueValue']))
+    for part in packing(as_of)['parts']:
+        lines.append((1, 0, 'blocked', part['productId'], part['value']))
     late = late_store_orders(as_of)
     if late['orders']:
-        lines.append(('orders', SITE, late['value']))
+        lines.append((2, 0, 'orders', SITE, late['value']))
+    for s in suppliers(as_of):
+        if s['call']:
+            lines.append((3, 0 if s['blocking'] else 1, 'supplier', s['id'], s['dueValue']))
+    bands, sensitive = stock_bands(as_of)
+    if humid_hours is not None and humid_hours >= MIN_HUMID_HOURS:
+        lines.append((4, 0, 'humidity', SITE, sensitive['value']))
+    clear = bands['expired']['value'] + bands['window']['value']
+    if bands['expired']['units'] or bands['window']['units']:
+        lines.append((5, 0, 'stock', SITE, round(clear, 2)))
     for b in baskets(as_of):
         if b['above']:
-            lines.append(('plan', b['id'], b['atRisk']))
-    if humid_hours is not None and humid_hours >= MIN_HUMID_HOURS:
-        lines.append(('humidity', SITE, sensitive['value']))
-    return sorted(lines, key=lambda line: -line[2])
+            lines.append((6, 0, 'plan', b['id'], b['atRisk']))
+    return [line[2:] for line in sorted(lines, key=lambda line: (line[0], line[1], -line[4], line[3]))]
 
 
 if __name__ == '__main__':
     d = '2026-12-11'
     print(json.dumps({'suppliers': supplier_totals(d), 'bands': stock_bands(d), 'late': late_store_orders(d),
-                      'baskets': baskets(d), 'today': today(d, humid_hours=10)}, indent=1, default=str))
+                      'baskets': baskets(d), 'packing': packing(d), 'today': today(d, humid_hours=10)}, indent=1, default=str))
     for s in suppliers(d):
         print(s['id'], s['name'], s['delivered'], s['late'], round(100 * s['latePct'], 2), s['dueOrders'],
               s['dueValue'], s['items'][:2], s['call'])

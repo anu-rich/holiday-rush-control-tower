@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 96" role="img" aria-label="Holiday Rush Control Tower">
+  <rect width="96" height="96" rx="18" fill="#0b5cad"/>
+  <path d="M39 81 45 45h6l6 36z" fill="#fff"/>
+  <path d="M27 27h42l-6 18H33z" fill="#fff"/>
+  <path d="M36 31.500h24l-2.400 9H38.400z" fill="#0b5cad"/>
+  <rect x="45.750" y="12" width="4.500" height="15" fill="#fff"/>
+  <circle cx="48" cy="12" r="5.250" fill="#f4b400"/>
+  <text x="120" y="44" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="30" font-weight="700" fill="#1b2230">Holiday Rush</text>
+  <text x="120" y="80" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="30" font-weight="700" fill="#0b5cad">Control Tower</text>
+</svg>

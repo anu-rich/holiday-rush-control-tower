@@ -1,5 +1,6 @@
-"""Sam's supplier call: pick a supplier, see its late deliveries and the orders at stake, see who can
-cover the parts due, decide whom to call, and close the supplier's SCO issue with the note.
+"""Sam's supplier call: pick a supplier, see its overdue truck that store orders wait for, its late
+deliveries and the orders at stake, see who can cover the parts due, decide whom to call, and close
+the supplier's SCO issue with the note.
 
 The figures come from four IRIS BI cubes through the IRIS BI REST API (Data/MDXExecute and
 Data/MDXDrillthrough): HRCTSupplierRisk, HRCTSupplierDelivery, HRCTPurchaseOrderRisk and
@@ -30,14 +31,15 @@ def suppliers():
     """Every supplier with its figures and its call state (cube HRCTSupplierRisk) and its id (SCO's Data API)."""
     ids = {s.get('name'): s.get('uid') for s in hrctapi.suppliers()}
     bi = hrctapi.bi()
-    figures = bi.mdx('SELECT {[Measures].[Delivered],[Measures].[Late],[Measures].[DueOrders],[Measures].[DueValue],[Measures].[DueUnits]} ON 0, '
+    figures = bi.mdx('SELECT {[Measures].[Delivered],[Measures].[Late],[Measures].[DueOrders],[Measures].[DueValue],[Measures].[DueUnits],'
+                     '[Measures].[BlockedOrders],[Measures].[LatePromised]} ON 0, '
                      'NON EMPTY [Supplier].[H1].[Name].Members ON 1 FROM [HRCTSupplierRisk]')
     states = bi.mdx('SELECT NON EMPTY [CallAction].[H1].[State].Members ON 0, '
                     'NON EMPTY [Supplier].[H1].[Name].Members ON 1 FROM [HRCTSupplierRisk]')
     state_of = {row[0]: next((state for state, n in zip(states.columns, values) if n), 'None')
                 for row, values in zip(states.rows, states.values)}
     out = []
-    for row, (delivered, late, due_orders, due_value, due_units) in zip(figures.rows, figures.values):
+    for row, (delivered, late, due_orders, due_value, due_units, blocked, late_promised) in zip(figures.rows, figures.values):
         name = row[0]
         state = state_of.get(name, 'None')
         if name not in ids:
@@ -45,9 +47,12 @@ def suppliers():
         delivered, late = int(delivered or 0), int(late or 0)
         out.append({'id': ids[name], 'name': name, 'state': state, 'delivered': delivered, 'late': late,
                     'latePct': round(100.0 * late / delivered, 1) if delivered else 0.0,
+                    'keptPct': round(100.0 * (delivered - int(late_promised or 0)) / delivered, 1) if delivered else 0.0,
+                    'blockedOrders': int(blocked or 0),
                     'dueOrders': int(due_orders or 0), 'dueValue': float(due_value or 0), 'dueUnits': int(due_units or 0)})
-    # the suppliers to call first, by the money at stake; then the others
-    return sorted(out, key=lambda s: (s['state'] != 'Open', -s['dueValue'], s['name']))
+    # the suppliers to call first: the one whose overdue truck holds up store orders, then by the
+    # value of the orders due; then the others
+    return sorted(out, key=lambda s: (s['state'] != 'Open', -s['blockedOrders'], -s['dueValue'], s['name']))
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -171,8 +176,18 @@ except hrctapi.APIError as error:
 period = sheet['period']
 
 flag = {'Open': ':red[**Call today**]', 'Handled': ':green[**Handled today**]'}.get(supplier['state'], ':green[**No call needed**]')
-st.markdown('%s · %.1f %% of its deliveries arrived more than %d h after the requested time · a supplier gets a call '
-            'at %d %% or more when orders are due' % (flag, supplier['latePct'], sheet['lateHours'], round(sheet['callShare'] * 100)))
+st.markdown('%s · %.1f %% of its deliveries arrived more than %d h after the requested time (%.1f %% kept the date it '
+            'promised itself) · a supplier gets a call at %d %% or more when orders are due, or when its overdue truck holds '
+            'up store orders' % (flag, supplier['latePct'], sheet['lateHours'], supplier['keptPct'], round(sheet['callShare'] * 100)))
+blocking = sheet['supplier'].get('blocking') or []
+for held in blocking:
+    where = ', last position %d km (%d miles) from the warehouse' % (held['km'], held['miles']) if held.get('km') is not None else ''
+    st.error('**Overdue: shipment %s with %s %s**, promised for %s, %d %s overdue%s. %d store %s due by %s wait for %s of them (%s).'
+             % (held['short'], '{:,}'.format(int(held['units'])), held['name'],
+                datetime.date.fromisoformat(held['promised']).strftime('%b %d').replace(' 0', ' '),
+                held['daysOverdue'], 'day' if held['daysOverdue'] == 1 else 'days', where,
+                held['orders'], 'order' if held['orders'] == 1 else 'orders', held['shipDayName'],
+                '{:,}'.format(int(held['missing'])), _usd(held['value'])))
 m1, m2, m3, m4 = st.columns(4)
 m1.metric('Deliveries to date', '{:,}'.format(supplier['delivered']))
 m2.metric('More than %d h late' % sheet['lateHours'], '{:,}'.format(supplier['late']),
@@ -250,7 +265,13 @@ elif line.get('issue'):
     uid = line['issue']['uid']
     backups = sheet['supplier']['backupCalls']
     note = 'Called %s about the %d purchase orders due %s.' % (name, supplier['dueOrders'], period)
-    if backups:
+    if blocking:
+        note = 'Called %s about shipment %s (%s %s, promised for %s).' % (
+            name, blocking[0]['short'], '{:,}'.format(int(blocking[0]['units'])), blocking[0]['name'],
+            datetime.date.fromisoformat(blocking[0]['promised']).strftime('%b %d').replace(' 0', ' '))
+        if blocking[0].get('backup'):
+            note += ' If it does not arrive by %s: %s.' % (blocking[0]['shipDayName'], blocking[0]['backup']['name'])
+    elif backups:
         note += ' If they cannot confirm: %s.' % ', then '.join(b['name'] for b in backups[:2])
     text = box.text_area('Note for SCO issue %s' % uid, value=note, key='note-' + choice, max_chars=2000)
     if box.button('Close the SCO issue with this note', type='primary', key='close-' + choice):

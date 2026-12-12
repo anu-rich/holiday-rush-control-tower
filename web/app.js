@@ -1,5 +1,5 @@
 // Sam's page: reads the application's REST API (same web application, same login) and renders the
-// five tiles and the ranked action list. Closing a line posts the note; the server closes the SCO issue.
+// headline, the five tiles and the action list. Closing a line posts the note; the server closes the SCO issue.
 'use strict';
 
 const API = '../api/v1/';
@@ -162,14 +162,15 @@ function renderLine(line) {
   const body = el('div', { class: 'body' }, [el('h3', { text: line.title }), el('p', { text: line.text })]);
   if (line.backup) body.append(el('p', { class: 'backup', text: line.backup }));
   const meta = el('p', { class: 'meta' });
+  if (line.callSupplier && supplierCall) {
+    meta.append(el('a', { href: supplierCall + '/?supplier=' + encodeURIComponent(line.callSupplier), class: 'call-link', text: 'Open the supplier call' }));
+  }
   if (line.issue && line.issue.uid) {
-    meta.append(el('span', { text: 'SCO issue ' + line.issue.uid + ' · ' + line.issue.status + ' · severity ' + line.issue.severity }));
+    // the issue's number is long: it is the tooltip
+    meta.append(el('span', { class: 'issue', title: 'SCO issue ' + line.issue.uid + ', raised by ' + line.kpi,
+      text: 'SCO issue, ' + line.issue.status + ', severity ' + line.issue.severity }));
   } else {
     meta.append(el('span', { text: 'SCO is raising the issue; reload in a minute to close it' }));
-  }
-  meta.append(el('span', { text: 'raised by ' + line.kpi }));
-  if (line.kind === 'supplier' && supplierCall) {
-    meta.append(el('a', { href: supplierCall + '/?supplier=' + encodeURIComponent(line.objectId), class: 'call-link', text: 'Open the supplier call' }));
   }
   meta.append(el('a', { href: line.how, text: 'How this is computed' }));
   body.append(meta);
@@ -192,12 +193,19 @@ function loadToday() {
     supplierCall = (today.links && today.links.supplierCall) || '';
     const nav = document.getElementById('supplier-call-link');
     if (nav && supplierCall) { nav.href = supplierCall + '/'; nav.hidden = false; }
+    const box = document.getElementById('headline-box');
+    if (today.headline) {
+      document.getElementById('headline').textContent = today.headline;
+      document.getElementById('headline-detail').textContent = today.headlineDetail || '';
+      box.className = 'headline ' + (today.packing && today.packing.blocked ? 'act' : 'ok');
+      box.hidden = false;
+    }
     const list = document.getElementById('lines');
     list.textContent = '';
     today.lines.forEach((line) => list.append(renderLine(line)));
     const n = today.lines.length;
     document.getElementById('today-summary').textContent = n
-      ? n + (n === 1 ? ' action' : ' actions') + ', ranked by the money at stake in each.'
+      ? n + (n === 1 ? ' line' : ' lines') + ". The list starts with what stops today's baskets."
       : 'Nothing to do: every line is handled.';
     const handled = document.getElementById('handled');
     handled.textContent = '';
