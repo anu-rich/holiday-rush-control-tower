@@ -611,8 +611,10 @@ class ZCloseLineTest(unittest.TestCase):
         self.assertEqual((line['kind'], line['objectId']), ('blocked', 'PART001'))
         uid = line['issue']['uid']
         note = 'Cocoa Ridge: the truck arrives Saturday 10:00. No order with North Pole Confections.'
+        self.assertEqual(kpi('HRCTPartsBlocking')['value'], 1)      # also puts the value into IRIS BI's result cache
         status, _, body = call('POST', f'{API}/actions/{uid}/close', {'note': note})
         self.assertEqual(status, 200, body)
+        self.assertEqual(kpi('HRCTPartsBlocking')['value'] or 0, 0, 'SCO still counts the closed line (cube or cache not refreshed)')
         status, _, issue = call('GET', f'{SCO}/scdata/v1/issues/{uid}')
         self.assertEqual((status, issue['status']), (200, 'closed'), issue)
         status, _, raised = call('POST', f'{SCO}/scbi/v1/kpiissues', {'kpi': 'HRCTPartsBlocking'})
@@ -630,8 +632,10 @@ class ZCloseLineTest(unittest.TestCase):
         line = next(line for line in today['lines'] if line['kind'] == 'plan')
         uid = line['issue']['uid']
         note = 'Planner raised the Fireside Snack Box plan to 120 units for the next 4 weeks.'
+        before = kpi('HRCTBasketsAbovePlan')['value']
         status, _, body = call('POST', f'{API}/actions/{uid}/close', {'note': note})
         self.assertEqual(status, 200, body)
+        self.assertEqual(kpi('HRCTBasketsAbovePlan')['value'] or 0, before - 1, 'SCO still counts the closed line')
         status, _, issue = call('GET', f'{SCO}/scdata/v1/issues/{uid}')
         self.assertEqual(status, 200, issue)
         self.assertEqual(issue['status'], 'closed')

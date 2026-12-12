@@ -235,7 +235,7 @@ ClassMethod BuildCube() As %Status
 {
 	if '##class(%Dictionary.CompiledClass).%ExistsId("HRCT.Cube.Humidity") quit $$$OK
 	set sc = ##class(%DeepSee.Utils).%BuildCube(..#CUBE, 0, 0)
-	try { do ##class(%DeepSee.Utils).%KillCache(..#CUBE) } catch {}
+	try { do ##class(%DeepSee.Query.Engine).%ClearCache($zconvert(..#CUBE, "U")) } catch {}
 	quit sc
 }
 

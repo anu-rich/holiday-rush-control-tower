@@ -410,7 +410,8 @@ ClassMethod RefreshSubject(kpi As %String, objectId As %String)
 			try { set sc = ##class(%DeepSee.Utils).%ProcessFact(cube, id) } catch ex { set sc = ex.AsStatus() }
 		}
 		if $$$ISERR(sc) set sc = ##class(%DeepSee.Utils).%BuildCube(cube, 0, 0)
-		do ##class(%DeepSee.Utils).%KillCache(cube)
+		// SCO's KPI values and the Streamlit pages are answered from IRIS BI's result cache, kept under the cube's name in upper case
+		do ##class(%DeepSee.Query.Engine).%ClearCache($zconvert(cube, "U"))
 	} catch {
 	}
 }

@@ -141,7 +141,7 @@ ClassMethod Refresh(force As %Boolean = 0, Output rebuilt As %String) As %Status
 			set sc = $$$ADDSC(sc, sc1)
 			continue
 		}
-		try { do ##class(%DeepSee.Utils).%KillCache(cube) } catch {}
+		try { do ##class(%DeepSee.Query.Engine).%ClearCache($zconvert(cube, "U")) } catch {}
 		set ^HRCT.Config("asOfBuilt", $zconvert(cube, "U")) = date
 		set rebuilt = rebuilt_$select(rebuilt = "":"", 1:",")_cube
 	}
