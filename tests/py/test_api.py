@@ -560,6 +560,27 @@ class WeatherRecordedTest(unittest.TestCase):
 class ZCloseLineTest(unittest.TestCase):
     """Closes a line with a note through the application and checks SCO's side."""
 
+    def test_close_the_blocked_line(self):
+        """The line of the missing part closes like every other: the SCO issue is closed with the note, SCO's
+        issue task does not raise it again today, and the supplier's own line stays open."""
+        line = get('/today')['lines'][0]
+        self.assertEqual((line['kind'], line['objectId']), ('blocked', 'PART001'))
+        uid = line['issue']['uid']
+        note = 'Cocoa Ridge: the truck arrives Saturday 10:00. No order with North Pole Confections.'
+        status, _, body = call('POST', f'{API}/actions/{uid}/close', {'note': note})
+        self.assertEqual(status, 200, body)
+        status, _, issue = call('GET', f'{SCO}/scdata/v1/issues/{uid}')
+        self.assertEqual((status, issue['status']), (200, 'closed'), issue)
+        status, _, raised = call('POST', f'{SCO}/scbi/v1/kpiissues', {'kpi': 'HRCTPartsBlocking'})
+        self.assertIn(status, (200, 201), raised)
+        self.assertEqual([i for i in sco_issues('HRCTPartsBlocking') if i.get('status') != 'closed'], [])
+        after = get('/today')
+        self.assertNotIn('blocked', [l['kind'] for l in after['lines']])
+        handled = [h for h in after['handled'] if h['kind'] == 'blocked']
+        self.assertEqual([h['handled']['note'] for h in handled], [note])
+        self.assertIn('SUP-0003', [l['objectId'] for l in after['lines']], 'the call to the supplier is a line of its own')
+        self.assertTrue(after['headline'].startswith('23 of the 140 store orders'), 'the orders still wait until the part is in the building')
+
     def test_close_with_a_note(self):
         today = get('/today')
         line = next(line for line in today['lines'] if line['kind'] == 'plan')
