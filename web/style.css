@@ -21,7 +21,7 @@ h2 { margin: 0; font-size: 1.15rem; }
 .top { background: var(--surface); border-bottom: 1px solid var(--line); }
 .top-row { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; align-items: flex-end; justify-content: space-between; padding-top: 1rem; padding-bottom: 0.9rem; }
 .sub { margin: 0.15rem 0 0; color: var(--muted); }
-.links { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+.links { display: flex; gap: 0.3rem 1.25rem; flex-wrap: wrap; }
 
 .headline { margin: 1rem 0 0; padding: 0.9rem 1.1rem; background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--ok); border-radius: 8px; }
 .headline.act { border-left-color: var(--act); }
