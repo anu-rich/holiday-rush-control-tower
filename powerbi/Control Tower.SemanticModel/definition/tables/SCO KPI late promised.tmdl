@@ -1,0 +1,42 @@
+/// The Business KPI HRCTSupplierLatePromisedPct as SCO computes it, by supplier: deliveries more than 8 hours after the promised time out of all deliveries
+/// (GET /api/SC/scbi/v1/kpi/values/HRCTSupplierLatePromisedPct?expandDimension=supplier). SCO rounds the percentage up, so its parts are read.
+table 'SCO KPI late promised'
+	isHidden
+	lineageTag: 96215053-bc13-5959-addd-d3d726bdf6bd
+
+	column Supplier
+		dataType: string
+		lineageTag: e12dd515-ef5f-5d1b-968b-1f82be76ae8c
+		summarizeBy: none
+		sourceColumn: Supplier
+
+		annotation SummarizationSetBy = User
+
+	column Late
+		dataType: int64
+		formatString: #,0
+		lineageTag: 074b2e11-5544-5d93-832d-5f3980019e2e
+		summarizeBy: none
+		sourceColumn: Late
+
+		annotation SummarizationSetBy = User
+
+	column Delivered
+		dataType: int64
+		formatString: #,0
+		lineageTag: 37add44d-4365-55b7-b19f-73142fe50ed4
+		summarizeBy: none
+		sourceColumn: Delivered
+
+		annotation SummarizationSetBy = User
+
+	partition 'SCO KPI late promised' = m
+		mode: import
+		source =
+				let
+				    Values = GetJson("api/SC/scbi/v1/kpi/values/HRCTSupplierLatePromisedPct", [expandDimension = "supplier"])[values],
+				    Result = Table.FromRecords(List.Transform(Values, each [Supplier = [label], Late = [details][rawValue], Delivered = [details][baseValue]]), type table [Supplier = text, Late = Int64.Type, Delivered = Int64.Type])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table

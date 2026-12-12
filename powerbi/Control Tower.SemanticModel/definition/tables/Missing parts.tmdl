@@ -1,0 +1,198 @@
+/// The parts that stop store orders, and who can deliver them instead of the trucks on the way.
+table 'Missing parts'
+	lineageTag: 19f217f8-b09e-5776-b908-042d92ec39cd
+
+	/// Units needed by all orders due minus units that can still ship.
+	measure 'Units missing' = COALESCE ( SUM ( 'Missing parts'[Missing] ), 0 )
+		formatString: #,0
+		lineageTag: 0a3ee388-17b7-541e-b83d-dfa2b3f73e39
+
+	measure 'Note missing' =
+			IF (
+			    ISEMPTY ( 'Missing parts' ),
+			    "every part is there",
+			    CONCATENATEX ( 'Missing parts', 'Missing parts'[Part] & ": " & FORMAT ( 'Missing parts'[Needed], "#,0" ) & " needed, " & FORMAT ( 'Missing parts'[In stock], "#,0" ) & " in stock", "; " )
+			)
+		isHidden
+		lineageTag: 613e36fb-c82e-57c8-87a8-87a288723e36
+
+	/// The supplier that can deliver the missing units in time, with the price. Spare capacity, days and prices are this entry's own example data.
+	measure 'Last resort' =
+			IF (
+			    ISEMPTY ( 'Missing parts' ),
+			    "No part is missing.",
+			    "If no truck comes by " & MAX ( Packing[Ship day name] ) & ": "
+			        & CONCATENATEX (
+			            'Missing parts',
+			            SWITCH (
+			                TRUE (),
+			                ISBLANK ( 'Missing parts'[Backup] ), "nobody else can deliver " & 'Missing parts'[Full name],
+			                'Missing parts'[Backup in time] = 0,
+			                    'Missing parts'[Backup] & " can deliver " & FORMAT ( 'Missing parts'[Backup units], "#,0" ) & " " & 'Missing parts'[Full name] & ", but only on " & FORMAT ( 'Missing parts'[Backup arrives], "ddd, d mmm" ),
+			                'Missing parts'[Backup] & " can deliver " & FORMAT ( 'Missing parts'[Backup units], "#,0" ) & " " & 'Missing parts'[Full name] & " in " & 'Missing parts'[Backup days] & " days for USD " & FORMAT ( 'Missing parts'[Backup cost], "#,0.00" )
+			            ),
+			            "; "
+			        ) & "."
+			)
+		lineageTag: 3c734fa4-2759-519c-94cb-7127af673d03
+
+	column 'Product ID'
+		dataType: string
+		isHidden
+		isKey
+		lineageTag: 5a3ba781-7f6f-5371-8df2-20ee9c222f46
+		summarizeBy: none
+		sourceColumn: Product ID
+
+		annotation SummarizationSetBy = User
+
+	/// Name without the pack size.
+	column Part
+		dataType: string
+		lineageTag: a3b70439-090b-5771-a824-59a91176e372
+		summarizeBy: none
+		sourceColumn: Part
+
+		annotation SummarizationSetBy = User
+
+	column 'Full name'
+		dataType: string
+		isHidden
+		lineageTag: ab91b634-8b1f-5a3a-bfc4-01e8c939fcaa
+		summarizeBy: none
+		sourceColumn: Full name
+
+		annotation SummarizationSetBy = User
+
+	/// Units that can still ship.
+	column 'In stock'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: cd82cb41-6e59-536e-b28d-a9b87f0171f5
+		summarizeBy: none
+		sourceColumn: In stock
+
+		annotation SummarizationSetBy = User
+
+	column Needed
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 009df241-d264-5a51-8c84-e6a7be5f302e
+		summarizeBy: none
+		sourceColumn: Needed
+
+		annotation SummarizationSetBy = User
+
+	column Missing
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 9a668ad2-a815-598d-adf6-dbd965d00f65
+		summarizeBy: none
+		sourceColumn: Missing
+
+		annotation SummarizationSetBy = User
+
+	/// The supplier that can deliver the missing units in time (own dataset of supplier capacity).
+	column Backup
+		dataType: string
+		lineageTag: c32d7121-99f7-5605-b6d4-77987eae4bac
+		summarizeBy: none
+		sourceColumn: Backup
+
+		annotation SummarizationSetBy = User
+
+	column 'Backup units'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 62465a21-2b96-538b-b393-0b2169328098
+		summarizeBy: none
+		sourceColumn: Backup units
+
+		annotation SummarizationSetBy = User
+
+	column 'Backup days'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: ede13276-a137-5298-ac7a-1ed94e12424b
+		summarizeBy: none
+		sourceColumn: Backup days
+
+		annotation SummarizationSetBy = User
+
+	column 'Backup arrives'
+		dataType: dateTime
+		isHidden
+		formatString: d mmm yyyy
+		lineageTag: 3b2b9465-75dd-5252-a4a0-8dc5a918ee6b
+		summarizeBy: none
+		sourceColumn: Backup arrives
+
+		annotation SummarizationSetBy = User
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// 1 when it arrives by the ship day.
+	column 'Backup in time'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 5d795180-a174-59b0-9e64-8aec53251387
+		summarizeBy: none
+		sourceColumn: Backup in time
+
+		annotation SummarizationSetBy = User
+
+	column 'Backup cost'
+		dataType: double
+		isHidden
+		formatString: #,0.00
+		lineageTag: 74cbf00c-4150-5c8f-b46c-caa3f2113f6a
+		summarizeBy: none
+		sourceColumn: Backup cost
+
+		annotation SummarizationSetBy = User
+
+	/// Share of its deliveries on time for the date asked, percent.
+	column 'Backup on time'
+		dataType: double
+		isHidden
+		formatString: #,0.0
+		lineageTag: fd8b51a7-a0a9-529c-a2ed-96757707d03d
+		summarizeBy: none
+		sourceColumn: Backup on time
+
+		annotation SummarizationSetBy = User
+
+	partition 'Missing parts' = m
+		mode: import
+		source =
+				let
+				    Rows = List.Transform(#"Packing answer"[parts], (p) =>
+				        let
+				            b = p[backup]
+				        in
+				            [
+				                #"Product ID" = p[productId],
+				                Part = Text.BeforeDelimiter(p[name], " ("),
+				                #"Full name" = p[name],
+				                #"In stock" = p[usable],
+				                Needed = p[needed],
+				                Missing = p[missing],
+				                Backup = if b = null then null else b[name],
+				                #"Backup units" = if b = null then null else b[covers],
+				                #"Backup days" = if b = null then null else b[leadTimeDays],
+				                #"Backup arrives" = if b = null then null else Date.FromText(b[arrives], [Format = "yyyy-MM-dd", Culture = "en-US"]),
+				                #"Backup in time" = if b = null then 0 else Number.From(b[inTime]),
+				                #"Backup cost" = if b = null then null else b[cost],
+				                #"Backup on time" = if b = null then null else b[onTimePct]
+				            ]),
+				    Result = Table.FromRecords(Rows, type table [#"Product ID" = text, Part = text, #"Full name" = text, #"In stock" = Int64.Type, Needed = Int64.Type, Missing = Int64.Type, Backup = text, #"Backup units" = Int64.Type, #"Backup days" = Int64.Type, #"Backup arrives" = date, #"Backup in time" = Int64.Type, #"Backup cost" = number, #"Backup on time" = number])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table

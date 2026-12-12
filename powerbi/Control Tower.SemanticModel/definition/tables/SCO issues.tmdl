@@ -1,0 +1,71 @@
+/// Issues read from SCO's own Data API (GET /api/SC/scdata/v1/issues): SCO raises them from this application's Business KPIs.
+table 'SCO issues'
+	lineageTag: 968a12a7-b388-5a83-b244-3cd5b2d9d680
+
+	measure 'Open SCO issues' = CALCULATE ( COUNTROWS ( 'SCO issues' ), 'SCO issues'[Status] = "open" )
+		formatString: #,0
+		lineageTag: 9707283e-70b6-52fa-bfae-10b38ade1f55
+
+	/// uid of the issue in SCO.
+	column Issue
+		dataType: string
+		isKey
+		lineageTag: 8e73f3b3-dce5-5b2f-b758-e7a941b97e63
+		summarizeBy: none
+		sourceColumn: Issue
+
+		annotation SummarizationSetBy = User
+
+	/// The Business KPI that raised it.
+	column KPI
+		dataType: string
+		lineageTag: c28aa00d-2c7d-5d0b-ae46-4e5e66d4f7fe
+		summarizeBy: none
+		sourceColumn: KPI
+
+		annotation SummarizationSetBy = User
+
+	column Status
+		dataType: string
+		lineageTag: 93193040-e3c4-5064-b4bc-c541dde766fa
+		summarizeBy: none
+		sourceColumn: Status
+
+		annotation SummarizationSetBy = User
+
+	column Severity
+		dataType: int64
+		formatString: #,0
+		lineageTag: 2e822e9b-11a3-5241-affe-9415551f09fb
+		summarizeBy: none
+		sourceColumn: Severity
+
+		annotation SummarizationSetBy = User
+
+	/// Status and severity in one text, for tables.
+	column 'SCO issue state'
+		dataType: string
+		lineageTag: ad9feef8-1150-5d72-ab4e-f21e38e2e7a9
+		summarizeBy: none
+		sourceColumn: SCO issue state
+
+		annotation SummarizationSetBy = User
+
+	partition 'SCO issues' = m
+		mode: import
+		source =
+				let
+				    Page = (number) => GetJson("api/SC/scdata/v1/issues", [pageSize = "1000", pageIndex = Text.From(number)]),
+				    Pages = List.Generate(() => 0, each not List.IsEmpty(Page(_)), each _ + 1, Page),
+				    Rows = List.Transform(List.Combine(Pages), (issue) => [
+				        Issue = issue[uid],
+				        KPI = Record.FieldOrDefault(issue, "triggerObjectId", null),
+				        Status = issue[status],
+				        Severity = Record.FieldOrDefault(issue, "severity", null),
+				        #"SCO issue state" = issue[status] & ", severity " & Text.From(Record.FieldOrDefault(issue, "severity", "-"))
+				    ]),
+				    Result = Table.FromRecords(Rows, type table [Issue = text, KPI = text, Status = text, Severity = Int64.Type, #"SCO issue state" = text])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table

@@ -1,0 +1,68 @@
+/// The list of Sam's page: what to do today, in this order (GET /hrct/api/v1/today). Every line is an SCO issue.
+table Today
+	lineageTag: 107293ab-20f8-5cfd-9a96-0fa53441c609
+
+	measure USD = SUM ( Today[Amount] )
+		formatString: #,0
+		lineageTag: 1efda42b-8e28-51be-81dd-f3ad398923a1
+
+	column Rank
+		dataType: int64
+		formatString: #,0
+		lineageTag: ba4e4f51-cc35-53f7-811b-a7f807ab1ae7
+		summarizeBy: none
+		sourceColumn: Rank
+
+		annotation SummarizationSetBy = User
+
+	column 'What to do'
+		dataType: string
+		lineageTag: f592bd10-72cc-5c2f-b9e1-221d7080c731
+		summarizeBy: none
+		sourceColumn: What to do
+
+		annotation SummarizationSetBy = User
+
+	column Amount
+		dataType: double
+		isHidden
+		formatString: #,0
+		lineageTag: 8c35a0bd-25b6-5a71-a15f-104ce4a85b1b
+		summarizeBy: none
+		sourceColumn: Amount
+
+		annotation SummarizationSetBy = User
+
+	column 'What the amount is'
+		dataType: string
+		lineageTag: 1bb05382-34bb-5028-841b-ca750d705b02
+		summarizeBy: none
+		sourceColumn: What the amount is
+
+		annotation SummarizationSetBy = User
+
+	column Issue
+		dataType: string
+		isHidden
+		lineageTag: df78d3bf-8aa0-5d85-b830-caf2336791c6
+		summarizeBy: none
+		sourceColumn: Issue
+
+		annotation SummarizationSetBy = User
+
+	partition Today = m
+		mode: import
+		source =
+				let
+				    Rows = List.Transform(GetJson("hrct/api/v1/today")[lines], (l) => [
+				        Rank = l[rank],
+				        #"What to do" = l[title],
+				        Amount = l[money],
+				        #"What the amount is" = l[moneyLabel],
+				        Issue = if l[issue] = null then null else l[issue][uid]
+				    ]),
+				    Result = Table.FromRecords(Rows, type table [Rank = Int64.Type, #"What to do" = text, Amount = number, #"What the amount is" = text, Issue = text])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table

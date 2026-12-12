@@ -1,0 +1,27 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_QueryOrder = ["SCO address", "SCO user", "SCO password", "GetJson", "Packing answer", "Call sheets", "Snapshot", "Packing", "Waiting orders", "Missing parts", "Trucks with the part", "Suppliers", "Calls", "Parts due", "Today", "SCO issues", "SCO KPI late promised", "SCO KPI late asked"]
+
+ref table Snapshot
+ref table Packing
+ref table 'Waiting orders'
+ref table 'Missing parts'
+ref table 'Trucks with the part'
+ref table Suppliers
+ref table Calls
+ref table 'Parts due'
+ref table Today
+ref table 'SCO issues'
+ref table 'SCO KPI late promised'
+ref table 'SCO KPI late asked'
+
+ref cultureInfo en-US

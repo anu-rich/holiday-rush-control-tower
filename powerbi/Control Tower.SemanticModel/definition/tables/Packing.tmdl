@@ -1,0 +1,127 @@
+/// One row: the store orders due by the next ship day.
+table Packing
+	lineageTag: 3753739f-b72f-5c31-a679-073e451362b3
+
+	/// Store orders due to ship by the ship day.
+	measure 'Store orders due' = SUM ( Packing[Due] )
+		formatString: #,0
+		lineageTag: 8d117da9-af49-5e31-8ad7-96b984ee72d1
+
+	/// Orders the stock covers completely.
+	measure 'Orders that can be packed' = SUM ( Packing[Packable] )
+		formatString: #,0
+		lineageTag: 971d7e51-8a7c-5dfb-a908-d13e33afa3dc
+
+	measure 'Note due' = "USD " & FORMAT ( SUM ( Packing[Due value] ), "#,0.00" ) & " still to ship"
+		isHidden
+		lineageTag: d92162dc-4712-57be-9496-700fb8fe613c
+
+	measure 'Note packable' = "USD " & FORMAT ( SUM ( Packing[Packable value] ), "#,0.00" ) & " still to ship"
+		isHidden
+		lineageTag: 0a9353a8-8261-54e9-8d63-5e2d0f8cc8c1
+
+	/// Next working day after the as-of date.
+	column 'Ship day'
+		dataType: dateTime
+		formatString: d mmm yyyy
+		lineageTag: 85636316-e6ff-5729-8942-b005f99b9081
+		summarizeBy: none
+		sourceColumn: Ship day
+
+		annotation SummarizationSetBy = User
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Ship day name'
+		dataType: string
+		isHidden
+		lineageTag: 1efa6670-e784-50d2-9ec7-0f300e99a848
+		summarizeBy: none
+		sourceColumn: Ship day name
+
+		annotation SummarizationSetBy = User
+
+	/// Store orders due to ship by the ship day.
+	column Due
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: e9ab42ea-c13b-5fdd-88b6-16f01be392d8
+		summarizeBy: none
+		sourceColumn: Due
+
+		annotation SummarizationSetBy = User
+
+	column 'Due value'
+		dataType: double
+		isHidden
+		formatString: #,0.00
+		lineageTag: 1db42123-583d-5f42-9242-90fd930609ac
+		summarizeBy: none
+		sourceColumn: Due value
+
+		annotation SummarizationSetBy = User
+
+	/// Orders the stock covers completely.
+	column Packable
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: f0711a1e-e3db-5615-aca9-3b87cb6e86f4
+		summarizeBy: none
+		sourceColumn: Packable
+
+		annotation SummarizationSetBy = User
+
+	column 'Packable value'
+		dataType: double
+		isHidden
+		formatString: #,0.00
+		lineageTag: 3f544bcd-e755-5099-8cc8-d1e6912205a6
+		summarizeBy: none
+		sourceColumn: Packable value
+
+		annotation SummarizationSetBy = User
+
+	column 'Packable with the missing part'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: d13b300e-0793-5a8f-ab87-8792dc810dac
+		summarizeBy: none
+		sourceColumn: Packable with the missing part
+
+		annotation SummarizationSetBy = User
+
+	/// Orders past their committed ship date with goods still to pack.
+	column 'Late to ship'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: e15481f2-e981-53c7-b78b-69f01983b4ce
+		summarizeBy: none
+		sourceColumn: Late to ship
+
+		annotation SummarizationSetBy = User
+
+	partition Packing = m
+		mode: import
+		source =
+				let
+				    ToDate = (t) => if t = null or t = "" then null else Date.FromText(t, [Format = "yyyy-MM-dd", Culture = "en-US"]),
+				    P = #"Packing answer",
+				    Row = [
+				        #"Ship day" = ToDate(P[shipDay]),
+				        #"Ship day name" = P[shipDayName],
+				        Due = P[due],
+				        #"Due value" = P[dueValue],
+				        Packable = P[packable],
+				        #"Packable value" = P[packableValue],
+				        #"Packable with the missing part" = P[packableWithMissing],
+				        #"Late to ship" = P[late][orders]
+				    ],
+				    Result = Table.FromRecords({Row}, type table [#"Ship day" = date, #"Ship day name" = text, Due = Int64.Type, #"Due value" = number, Packable = Int64.Type, #"Packable value" = number, #"Packable with the missing part" = Int64.Type, #"Late to ship" = Int64.Type])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table

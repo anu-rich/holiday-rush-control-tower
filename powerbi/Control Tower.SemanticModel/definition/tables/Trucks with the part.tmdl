@@ -1,0 +1,138 @@
+/// The shipments on the way that carry a missing part, the overdue ones first.
+table 'Trucks with the part'
+	lineageTag: 59bae772-462b-5a2d-92ad-3940935f060e
+
+	/// Units of the missing part on the way.
+	measure 'Units on trucks' = SUM ( 'Trucks with the part'[Units] )
+		formatString: #,0
+		lineageTag: aad9ff95-ecde-5677-8864-8c7bc767e379
+
+	measure 'Truck colour' = IF ( SELECTEDVALUE ( 'Trucks with the part'[In time] ) = "Overdue", "#B3261E", "#18202C" )
+		isHidden
+		lineageTag: 08a47422-1e9a-5f48-b0d9-91c8e55672cc
+
+	column 'Product ID'
+		dataType: string
+		isHidden
+		lineageTag: a4b78abc-fdf1-5dcf-b882-427b23156e40
+		summarizeBy: none
+		sourceColumn: Product ID
+
+		annotation SummarizationSetBy = User
+
+	column 'Supplier ID'
+		dataType: string
+		isHidden
+		lineageTag: 8c94f4f9-7f06-568b-a05b-c14ed87114c6
+		summarizeBy: none
+		sourceColumn: Supplier ID
+
+		annotation SummarizationSetBy = User
+
+	/// First 8 characters of the SCO supply shipment's uid.
+	column Truck
+		dataType: string
+		lineageTag: 70dcfd1e-a843-51dd-b693-19befefc27f9
+		summarizeBy: none
+		sourceColumn: Truck
+
+		annotation SummarizationSetBy = User
+
+	column Units
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 2fbcf2db-fcfa-5821-80c4-01301ed78d7c
+		summarizeBy: none
+		sourceColumn: Units
+
+		annotation SummarizationSetBy = User
+
+	/// Delivery date the supplier committed to.
+	column Promised
+		dataType: dateTime
+		formatString: d mmm yyyy
+		lineageTag: b7e526d0-9e41-5841-9212-b9ba0d12dac2
+		summarizeBy: none
+		sourceColumn: Promised
+
+		annotation SummarizationSetBy = User
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Carrier''s ETA'
+		dataType: dateTime
+		formatString: d mmm yyyy
+		lineageTag: 6e7a45a4-b5b1-5f50-b132-6b4d1edfd132
+		summarizeBy: none
+		sourceColumn: Carrier's ETA
+
+		annotation SummarizationSetBy = User
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// Days past the promised date.
+	column 'Days overdue'
+		dataType: int64
+		formatString: #,0;-#,0;""
+		lineageTag: 35da0e4e-1070-5ab8-bd78-448396a8511e
+		summarizeBy: none
+		sourceColumn: Days overdue
+
+		annotation SummarizationSetBy = User
+
+	/// From the last reported position to the warehouse, in a straight line.
+	column 'Km away'
+		dataType: int64
+		formatString: #,0
+		lineageTag: 03bf633d-31ce-5c93-a0ce-f2ed413246ee
+		summarizeBy: none
+		sourceColumn: Km away
+
+		annotation SummarizationSetBy = User
+
+	/// Promised for the ship day or earlier.
+	column 'In time'
+		dataType: string
+		lineageTag: 8beeac3d-0cca-51ac-bfa8-986429010d78
+		summarizeBy: none
+		sourceColumn: In time
+
+		annotation SummarizationSetBy = User
+
+	column 'Order of the list'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 52bc9ee4-af54-5199-8e9c-ebcf1ff8e505
+		summarizeBy: none
+		sourceColumn: Order of the list
+
+		annotation SummarizationSetBy = User
+
+	partition 'Trucks with the part' = m
+		mode: import
+		source =
+				let
+				    ToDate = (t) => if t = null or t = "" then null else Date.FromText(t, [Format = "yyyy-MM-dd", Culture = "en-US"]),
+				    Rows = List.Combine(List.Transform(#"Packing answer"[parts], (p) => List.Transform(List.Positions(p[shipments]), (i) =>
+				        let
+				            s = p[shipments]{i}
+				        in
+				            [
+				                #"Product ID" = p[productId],
+				                #"Supplier ID" = s[supplierId],
+				                Truck = s[short],
+				                Units = s[units],
+				                Promised = ToDate(s[promised]),
+				                #"Carrier's ETA" = ToDate(s[eta]),
+				                #"Days overdue" = s[daysOverdue],
+				                #"Km away" = s[km],
+				                #"In time" = if s[overdue] then "Overdue" else if s[byShipDay] then "Yes" else "Too late",
+				                #"Order of the list" = i + 1
+				            ]))),
+				    Result = Table.FromRecords(Rows, type table [#"Product ID" = text, #"Supplier ID" = text, Truck = text, Units = Int64.Type, Promised = date, #"Carrier's ETA" = date, #"Days overdue" = Int64.Type, #"Km away" = Int64.Type, #"In time" = text, #"Order of the list" = Int64.Type])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table

@@ -1,0 +1,116 @@
+/// What each supplier has to deliver in the next seven days, part by part, and who else can deliver it
+/// (own dataset: capacity, days and price of every supplier).
+table 'Parts due'
+	lineageTag: 512a0d8e-bd3f-58d1-bcdd-b4b674d27690
+
+	measure 'Units due' = SUM ( 'Parts due'[Units] )
+		formatString: #,0
+		lineageTag: 67dff82f-668a-5846-93fc-37ce6d5be2cd
+
+	/// Units of the parts due that another supplier can deliver.
+	measure 'Units another supplier covers' = SUM ( 'Parts due'[Covers] )
+		formatString: #,0
+		lineageTag: b98ca02c-77d1-5f8d-a661-772d921eae44
+
+	measure 'Units nobody covers' = [Units due] - [Units another supplier covers]
+		formatString: #,0
+		lineageTag: b89b8a98-bc08-566f-9348-b170d4f3529b
+
+	column 'Supplier ID'
+		dataType: string
+		isHidden
+		lineageTag: ae678a3e-1216-5f73-9eac-8ec4b2aadc34
+		summarizeBy: none
+		sourceColumn: Supplier ID
+
+		annotation SummarizationSetBy = User
+
+	column 'Part due'
+		dataType: string
+		lineageTag: 61061695-8d63-585c-9f5d-2819340df434
+		summarizeBy: none
+		sourceColumn: Part due
+
+		annotation SummarizationSetBy = User
+
+	column Units
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 3fd3669e-3822-5c77-9ee8-2a9071cbded4
+		summarizeBy: none
+		sourceColumn: Units
+
+		annotation SummarizationSetBy = User
+
+	/// The supplier that can step in.
+	column Instead
+		dataType: string
+		lineageTag: ae16eb4e-1815-5b31-9969-d7c74734c470
+		summarizeBy: none
+		sourceColumn: Instead
+
+		annotation SummarizationSetBy = User
+
+	column Covers
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 52c7811e-5b04-564f-9105-c013ee42e0d9
+		summarizeBy: none
+		sourceColumn: Covers
+
+		annotation SummarizationSetBy = User
+
+	column 'In days'
+		dataType: int64
+		formatString: #,0
+		lineageTag: 88b3670d-3d61-556a-be7d-12bc9d361ab0
+		summarizeBy: none
+		sourceColumn: In days
+
+		annotation SummarizationSetBy = User
+
+	/// Its unit cost above the usual purchase price, percent.
+	column 'Extra cost'
+		dataType: double
+		formatString: #,0.0"%"
+		lineageTag: 3552c85a-32e1-5a63-95a4-15683aaf3535
+		summarizeBy: none
+		sourceColumn: Extra cost
+
+		annotation SummarizationSetBy = User
+
+	/// Its deliveries later than the date asked for, percent.
+	column 'Its late share'
+		dataType: double
+		formatString: #,0.0"%"
+		lineageTag: 61882b11-3662-54a6-b40b-a2b685608afc
+		summarizeBy: none
+		sourceColumn: Its late share
+
+		annotation SummarizationSetBy = User
+
+	partition 'Parts due' = m
+		mode: import
+		source =
+				let
+				    Rows = List.Combine(List.Transform(#"Call sheets", (sheet) => List.Transform(sheet[supplier][items], (item) =>
+				        let
+				            b = item[backup]
+				        in
+				            [
+				                #"Supplier ID" = sheet[supplier][id],
+				                #"Part due" = item[name],
+				                Units = item[units],
+				                Instead = if b = null then "nobody in time" else b[name],
+				                Covers = if b = null then 0 else b[covers],
+				                #"In days" = if b = null then null else b[leadTimeDays],
+				                #"Extra cost" = if b = null then null else b[premiumPct],
+				                #"Its late share" = if b = null then null else b[latePct]
+				            ]))),
+				    Result = Table.FromRecords(Rows, type table [#"Supplier ID" = text, #"Part due" = text, Units = Int64.Type, Instead = text, Covers = Int64.Type, #"In days" = Int64.Type, #"Extra cost" = number, #"Its late share" = number])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table

@@ -1,0 +1,270 @@
+/// The suppliers with their record and the decision of their call sheet.
+table Suppliers
+	lineageTag: 73e1d234-56ff-51f0-970f-6399cd699273
+
+	measure Deliveries = SUM ( Suppliers[Delivered] )
+		formatString: #,0
+		lineageTag: c8d0c825-0fae-5a22-9969-1b0a6fbc4d20
+
+	/// Deliveries more than 8 hours after the date the supplier promised.
+	measure 'Late against the promise' = SUM ( Suppliers[Late promised] )
+		formatString: #,0
+		lineageTag: 4c0fe763-b7c8-5443-a0a8-3d985296ee2a
+
+	/// Deliveries more than 8 hours after the date CrunchCo asked for.
+	measure 'Late against the date asked' = SUM ( Suppliers[Late requested] )
+		formatString: #,0
+		lineageTag: 4178f6be-6504-5e38-847d-c0f745e3d3c9
+
+	measure 'Late share, promised date' = DIVIDE ( [Late against the promise], [Deliveries] )
+		formatString: 0.0%
+		lineageTag: dc524554-dcd9-518c-9520-e33468dc4dc5
+
+	measure 'Late share, date asked' = DIVIDE ( [Late against the date asked], [Deliveries] )
+		formatString: 0.0%
+		lineageTag: da384eff-4499-59b9-b841-af5f7026d3fa
+
+	measure 'Kept the promised date' = 1 - [Late share, promised date]
+		formatString: 0.0%
+		lineageTag: 6e0bd6a1-6fd9-5bda-ac1f-0cec56bab7c9
+
+	measure 'Kept the date asked' = 1 - [Late share, date asked]
+		formatString: 0.0%
+		lineageTag: 395e6bba-b173-5bdc-926b-dce4640dce2c
+
+	/// Open purchase orders due in the next seven days.
+	measure 'Purchase orders due' = SUM ( Suppliers[Orders due] )
+		formatString: #,0
+		lineageTag: 7b76548b-1c83-59c1-a5c6-8876bad4f5e0
+
+	/// Value of the open purchase orders due in the next seven days.
+	measure 'Purchases due, USD' = SUM ( Suppliers[Value due] )
+		formatString: #,0
+		lineageTag: 3b171bd9-e3da-5f58-9e95-a03dece0d077
+
+	measure 'Suppliers to call' = COALESCE ( CALCULATE ( COUNTROWS ( Suppliers ), KEEPFILTERS ( Suppliers[Call] = "Call today" ) ), 0 )
+		formatString: #,0
+		lineageTag: d591752f-b864-5b82-9d01-b5db2c972e22
+
+	measure 'Note deliveries' = "of " & FORMAT ( [Deliveries], "#,0" ) & " deliveries; " & FORMAT ( [Late against the promise], "#,0" ) & " came later"
+		isHidden
+		lineageTag: 0cbe07d9-d623-5398-9c34-0e18753bc2ec
+
+	measure 'Note asked' = FORMAT ( [Late against the date asked], "#,0" ) & " came later than CrunchCo asked"
+		isHidden
+		lineageTag: c064ab70-a9af-50ec-b43a-4a8f68429c9f
+
+	measure 'Note due orders' = "in " & FORMAT ( [Purchase orders due], "#,0" ) & " purchase orders due " & MAX ( Suppliers[Period] )
+		isHidden
+		lineageTag: 131ff51d-0c31-508a-a2ef-65697fff9e59
+
+	measure 'Note to call' = "of " & COUNTROWS ( Suppliers ) & "; the reasons are in the list below"
+		isHidden
+		lineageTag: 6684c334-25e5-576b-9e7f-f5bc4dea4b67
+
+	measure 'Suppliers headline' =
+			VAR calls = [Suppliers to call]
+			RETURN
+			    SWITCH (
+			        TRUE (),
+			        HASONEVALUE ( Suppliers[Supplier] ), SELECTEDVALUE ( Suppliers[Decision] ) & IF ( calls = 0, ": " & SELECTEDVALUE ( Suppliers[Supplier] ), "" ),
+			        calls = 0, "No supplier needs a call today",
+			        "Call " & calls & " of " & COUNTROWS ( Suppliers ) & " suppliers today"
+			    )
+		lineageTag: 9746c841-e86f-507e-8c0b-7faf70f983f1
+
+	measure 'Suppliers subline' =
+			VAR r = ADDCOLUMNS ( ALL ( Suppliers ), "@asked", [Late share, date asked], "@promised", [Late share, promised date] )
+			RETURN
+			    "As of " & [As of text] & ". More than 8 hours late: " & FORMAT ( MINX ( r, [@promised] ), "0%" ) & " to " & FORMAT ( MAXX ( r, [@promised] ), "0%" )
+			        & " against their own promise, " & FORMAT ( MINX ( r, [@asked] ), "0%" ) & " to " & FORMAT ( MAXX ( r, [@asked] ), "0%" ) & " against the date asked for."
+		isHidden
+		lineageTag: f0085e5b-af9e-5132-b2cc-0c469b0e6dd0
+
+	measure 'Supplier headline' =
+			IF (
+			    HASONEVALUE ( Suppliers[Supplier] ),
+			    IF ( [Suppliers to call] = 0, SELECTEDVALUE ( Suppliers[Supplier] ) & ": no call needed", SELECTEDVALUE ( Suppliers[Decision] ) ),
+			    "Choose a supplier to see its call sheet"
+			)
+		lineageTag: dc003bda-176a-5898-adb0-abda4d3111c7
+
+	measure 'Supplier subline' = "As of " & [As of text] & ". The order of the calls, the parts that are due, and who can deliver them instead."
+		isHidden
+		lineageTag: fb2fff81-beec-5a37-bbf1-5c3e00c147bf
+
+	measure 'Call colour' = IF ( SELECTEDVALUE ( Suppliers[Call] ) = "Call today", "#B3261E", "#18202C" )
+		isHidden
+		lineageTag: 97740a82-4c25-5a72-9b78-1ed061e124f4
+
+	/// Store orders that wait because an overdue truck of this supplier carries the missing part.
+	measure 'Store orders held up' = SUM ( Suppliers[Waiting store orders] )
+		formatString: #,0
+		lineageTag: 28a555fe-6805-5985-98eb-f41b3fd4fe09
+
+	measure 'Card waiting store orders' = COALESCE ( [Store orders held up], 0 )
+		formatString: #,0
+		isHidden
+		lineageTag: 4264beb9-e608-5e34-b843-710a1efcf12e
+
+	measure 'Note waiting store orders' = IF ( [Card waiting store orders] = 0, "none waits for one of its overdue trucks", "because its overdue truck carries the missing part" )
+		isHidden
+		lineageTag: 4f5f3a9e-6d12-543f-b426-f6703a386e80
+
+	column 'Supplier ID'
+		dataType: string
+		isHidden
+		isKey
+		lineageTag: 27e551f6-3c28-5f9c-9f0a-daaeedc34b78
+		summarizeBy: none
+		sourceColumn: Supplier ID
+
+		annotation SummarizationSetBy = User
+
+	column Supplier
+		dataType: string
+		lineageTag: 1b075ace-829b-585a-a91e-8082772874fb
+		summarizeBy: none
+		sourceColumn: Supplier
+
+		annotation SummarizationSetBy = User
+
+	/// The decision of the call sheet.
+	column Call
+		dataType: string
+		lineageTag: 1833fee1-7eb6-5ab4-a64b-859895424522
+		summarizeBy: none
+		sourceColumn: Call
+		sortByColumn: 'Call order'
+
+		annotation SummarizationSetBy = User
+
+	column 'Call order'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 1742ca61-9b18-5360-b1d6-0600789a8c5c
+		summarizeBy: none
+		sourceColumn: Call order
+
+		annotation SummarizationSetBy = User
+
+	column Delivered
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: a7f2dff7-f124-57d8-977e-917898494654
+		summarizeBy: none
+		sourceColumn: Delivered
+
+		annotation SummarizationSetBy = User
+
+	/// Deliveries more than 8 hours after the date CrunchCo asked for.
+	column 'Late requested'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 83c31098-cf0e-5ced-bd53-1cbf3bc3a310
+		summarizeBy: none
+		sourceColumn: Late requested
+
+		annotation SummarizationSetBy = User
+
+	/// Deliveries more than 8 hours after the date the supplier promised.
+	column 'Late promised'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 54f1fea2-6aa0-5ecc-af67-63d6d80780b5
+		summarizeBy: none
+		sourceColumn: Late promised
+
+		annotation SummarizationSetBy = User
+
+	/// Open purchase orders due in the next seven days.
+	column 'Orders due'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 4145f9e8-36d9-5594-9d38-e4c3e82ba611
+		summarizeBy: none
+		sourceColumn: Orders due
+
+		annotation SummarizationSetBy = User
+
+	column 'Value due'
+		dataType: double
+		isHidden
+		formatString: #,0
+		lineageTag: db2e5a66-ea64-5d05-89e2-6a053de28e3c
+		summarizeBy: none
+		sourceColumn: Value due
+
+		annotation SummarizationSetBy = User
+
+	/// Store orders that wait for an overdue truck of this supplier.
+	column 'Waiting store orders'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: 32f7ce02-ffc2-55c9-8293-0ef2dd09aa59
+		summarizeBy: none
+		sourceColumn: Waiting store orders
+
+		annotation SummarizationSetBy = User
+
+	/// Headline of the call sheet.
+	column Decision
+		dataType: string
+		lineageTag: 98a7920f-fceb-5ad3-a445-e9302b44eca4
+		summarizeBy: none
+		sourceColumn: Decision
+
+		annotation SummarizationSetBy = User
+
+	/// First step of the call sheet.
+	column Reason
+		dataType: string
+		lineageTag: f4e5431a-3b3e-588f-94e6-30a27add63b2
+		summarizeBy: none
+		sourceColumn: Reason
+
+		annotation SummarizationSetBy = User
+
+	column Period
+		dataType: string
+		isHidden
+		lineageTag: 67abff1a-1772-5641-a8d9-d01d6ad45749
+		summarizeBy: none
+		sourceColumn: Period
+
+		annotation SummarizationSetBy = User
+
+	partition Suppliers = m
+		mode: import
+		source =
+				let
+				    Rows = List.Transform(#"Call sheets", (sheet) =>
+				        let
+				            s = sheet[supplier]
+				        in
+				            [
+				                #"Supplier ID" = s[id],
+				                Supplier = s[name],
+				                Call = if sheet[decision][call] then "Call today" else "No call needed",
+				                #"Call order" = if sheet[decision][call] then 1 else 2,
+				                Delivered = s[delivered],
+				                #"Late requested" = s[late],
+				                #"Late promised" = s[latePromised],
+				                #"Orders due" = s[dueOrders],
+				                #"Value due" = s[dueValue],
+				                #"Waiting store orders" = s[blockedOrders],
+				                Decision = sheet[decision][headline],
+				                Reason = List.First(sheet[decision][steps], ""),
+				                Period = sheet[period]
+				            ]),
+				    Result = Table.FromRecords(Rows, type table [#"Supplier ID" = text, Supplier = text, Call = text, #"Call order" = Int64.Type, Delivered = Int64.Type, #"Late requested" = Int64.Type, #"Late promised" = Int64.Type, #"Orders due" = Int64.Type, #"Value due" = number, #"Waiting store orders" = Int64.Type, Decision = text, Reason = text, Period = text])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table

@@ -1,0 +1,107 @@
+/// The store orders that cannot be packed, one row each.
+table 'Waiting orders'
+	lineageTag: 28b541e5-f991-5f52-8b2e-fc23610897ec
+
+	/// Store orders that cannot be packed because a part is missing.
+	measure 'Orders that wait' = COUNTROWS ( 'Waiting orders' )
+		formatString: #,0
+		lineageTag: f10af654-87cc-5028-8fcd-ba4b56095f3f
+
+	/// USD still to ship in these orders.
+	measure 'Value that waits' = SUM ( 'Waiting orders'[Value] )
+		formatString: #,0.00
+		lineageTag: d26f3a47-bdac-5aca-a598-7f476716cd2c
+
+	measure 'Card orders that wait' = COALESCE ( [Orders that wait], 0 )
+		formatString: #,0
+		isHidden
+		lineageTag: aa47b098-9436-56f4-9421-bc4f4cf18844
+
+	measure 'Note waiting' = "USD " & FORMAT ( COALESCE ( [Value that waits], 0 ), "#,0.00" ) & " still to ship, in " & COALESCE ( DISTINCTCOUNT ( 'Waiting orders'[Store] ), 0 ) & IF ( DISTINCTCOUNT ( 'Waiting orders'[Store] ) = 1, " store", " stores" )
+		isHidden
+		lineageTag: a7239170-46c9-5ae3-8d50-58e9b1abbdad
+
+	measure 'Today headline' =
+			VAR waits = COALESCE ( [Orders that wait], 0 )
+			VAR parts = CONCATENATEX ( 'Missing parts', 'Missing parts'[Missing] & " " & 'Missing parts'[Full name], ", " )
+			RETURN
+			    SWITCH (
+			        TRUE (),
+			        ISFILTERED ( 'Waiting orders'[Store] ) && HASONEVALUE ( 'Waiting orders'[Store] ),
+			            SELECTEDVALUE ( 'Waiting orders'[Store] ) & ": " & waits & IF ( waits = 1, " order waits", " orders wait" ) & " for a missing part",
+			        waits = 0, "All " & [Store orders due] & " store orders can be packed",
+			        waits & " of " & [Store orders due] & " store orders cannot be packed: " & parts & " missing"
+			    )
+		lineageTag: beb5b7e3-b698-5dd3-b4ff-0abcfefa0edb
+
+	measure 'Today subline' = "Orders due to ship by " & FORMAT ( MAX ( Packing[Ship day] ), "dddd, d mmmm" ) & ", as of " & [As of text] & ". A lot counts only with more than 21 days left on the ship day."
+		isHidden
+		lineageTag: 946aaf39-c52d-5f21-8bbe-8cfe420bf047
+
+	/// First 8 characters of the SCO sales order's uid.
+	column Order
+		dataType: string
+		lineageTag: ad560991-20b3-50e5-8b29-1dc9ef24c081
+		summarizeBy: none
+		sourceColumn: Order
+
+		annotation SummarizationSetBy = User
+
+	column Store
+		dataType: string
+		lineageTag: be0b4022-5221-511b-8296-41fe92be86c4
+		summarizeBy: none
+		sourceColumn: Store
+
+		annotation SummarizationSetBy = User
+
+	/// Committed ship date.
+	column 'Ship by'
+		dataType: dateTime
+		formatString: d mmm yyyy
+		lineageTag: b01bb0b2-ebbc-5b1e-8772-c97d9227956d
+		summarizeBy: none
+		sourceColumn: Ship by
+
+		annotation SummarizationSetBy = User
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// USD still to ship.
+	column Value
+		dataType: double
+		isHidden
+		formatString: #,0.00
+		lineageTag: b308cc6b-cdd2-564e-b9f6-38f7e33f13fe
+		summarizeBy: none
+		sourceColumn: Value
+
+		annotation SummarizationSetBy = User
+
+	/// The missing part.
+	column 'Product ID'
+		dataType: string
+		isHidden
+		lineageTag: 96c0ec22-5884-5045-9722-634361f6793a
+		summarizeBy: none
+		sourceColumn: Product ID
+
+		annotation SummarizationSetBy = User
+
+	partition 'Waiting orders' = m
+		mode: import
+		source =
+				let
+				    ToDate = (t) => if t = null or t = "" then null else Date.FromText(t, [Format = "yyyy-MM-dd", Culture = "en-US"]),
+				    Rows = List.Transform(#"Packing answer"[blockedOrders], (o) => [
+				        Order = Text.Start(o[orderId], 8),
+				        Store = o[customer],
+				        #"Ship by" = ToDate(o[committedShipDate]),
+				        Value = o[value],
+				        #"Product ID" = o[parts]{0}
+				    ]),
+				    Result = Table.FromRecords(Rows, type table [Order = text, Store = text, #"Ship by" = date, Value = number, #"Product ID" = text])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table

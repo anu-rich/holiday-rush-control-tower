@@ -1,0 +1,31 @@
+relationship 2e211c14-3ccf-519b-aaa0-12600012715b
+	fromColumn: 'Waiting orders'.'Product ID'
+	toColumn: 'Missing parts'.'Product ID'
+
+relationship b42f8b7b-18ef-51c7-9483-1de1e5bded2e
+	fromColumn: 'Trucks with the part'.'Product ID'
+	toColumn: 'Missing parts'.'Product ID'
+
+relationship 04941b4a-c773-584e-86ab-aa9531a060cf
+	fromColumn: 'Trucks with the part'.'Supplier ID'
+	toColumn: Suppliers.'Supplier ID'
+
+relationship e5327f2a-de62-5e56-917a-be4eb024dda0
+	fromColumn: Calls.'Supplier ID'
+	toColumn: Suppliers.'Supplier ID'
+
+relationship d42345b8-c68e-58c3-bba5-a00ffe1bd025
+	fromColumn: 'Parts due'.'Supplier ID'
+	toColumn: Suppliers.'Supplier ID'
+
+relationship ffda4d2f-e164-5eec-b9c7-33dac1bcaab2
+	fromColumn: 'SCO KPI late promised'.Supplier
+	toColumn: Suppliers.Supplier
+
+relationship 042c4e75-c6ad-557f-abbc-1b9c09321e87
+	fromColumn: 'SCO KPI late asked'.Supplier
+	toColumn: Suppliers.Supplier
+
+relationship 4af4b57a-8854-591b-b7a8-6777da5ca502
+	fromColumn: Today.Issue
+	toColumn: 'SCO issues'.Issue

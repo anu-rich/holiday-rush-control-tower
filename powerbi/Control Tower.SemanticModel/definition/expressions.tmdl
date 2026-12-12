@@ -1,0 +1,54 @@
+/// Where Supply Chain Orchestrator answers: the public demo (no login), or http://localhost:52773 for the
+/// install of the main README. Change it under Transform data > Edit parameters.
+expression 'SCO address' = "https://holiday-rush.developer.iris-cloud.app" meta [IsParameterQuery = true, List = {"https://holiday-rush.developer.iris-cloud.app", "http://localhost:52773"}, DefaultValue = "https://holiday-rush.developer.iris-cloud.app", Type = "Text", IsParameterQueryRequired = true]
+	lineageTag: c6c93860-fbf9-5509-8bbf-0b874ff44546
+
+	annotation PBI_ResultType = Text
+
+/// Empty for the public demo. For a local install: the user of the main README.
+expression 'SCO user' = "" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = false]
+	lineageTag: 3a93d460-5165-5ff1-bb36-0b8733997bd5
+
+	annotation PBI_ResultType = Text
+
+/// Empty for the public demo. For a local install: the password of the main README. Do not save the file with it.
+expression 'SCO password' = "" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = false]
+	lineageTag: 9a1f0a71-0d66-5df9-ab06-6a33fcd11ac9
+
+	annotation PBI_ResultType = Text
+
+/// One GET request to the server of 'SCO address', answered as JSON. Sends Basic authentication only when 'SCO user' is filled in.
+/// An address that does not exist (404) gives null.
+expression GetJson =
+		(path as text, optional query as record) as any =>
+		let
+		    User = Text.Trim(#"SCO user" ?? ""),
+		    Login = if User = "" then [] else [Authorization = "Basic " & Binary.ToText(Text.ToBinary(User & ":" & (#"SCO password" ?? "")), BinaryEncoding.Base64)],
+		    Answer = Web.Contents(#"SCO address", [RelativePath = path, Query = query ?? [], Headers = [Accept = "application/json"] & Login, ManualStatusHandling = {404}])
+		in
+		    if Value.Metadata(Answer)[Response.Status] = 404 then null else Json.Document(Answer, TextEncoding.Utf8)
+	lineageTag: 88ac1828-f095-5e39-b90f-a71aa4b0865a
+
+	annotation PBI_ResultType = Function
+
+	annotation PBI_NavigationStepName = Navigation
+
+/// Which store orders can be packed by the next ship day, and which part stops the others (GET /hrct/api/v1/packing,
+/// version 1.2.0 of the application). Four tables are read from this answer.
+expression 'Packing answer' = GetJson("hrct/api/v1/packing")
+	lineageTag: 81a8f3ff-86be-5093-9690-f79741a72f6e
+
+	annotation PBI_ResultType = Record
+
+/// The call sheet of every supplier (GET /hrct/api/v1/suppliers/SUP-0001 and so on, until the server has no more).
+/// Their folder is asked first, although it answers 404: Power Query then takes all addresses below it for one data source
+/// and does not ask for privacy levels.
+expression 'Call sheets' =
+		let
+		    Folder = GetJson("hrct/api/v1/suppliers"),
+		    Sheet = (number) => if Folder = null or true then GetJson("hrct/api/v1/suppliers/SUP-" & Text.PadStart(Text.From(number), 4, "0")) else null
+		in
+		    List.Generate(() => 1, each Sheet(_) <> null, each _ + 1, Sheet)
+	lineageTag: f8c28373-e9a3-5dc5-85a2-d2ad92a7d11a
+
+	annotation PBI_ResultType = List

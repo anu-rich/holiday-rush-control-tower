@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "Control Tower"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "39dace99-bdd2-5954-8ffe-c579c5252afb"
+  }
+}

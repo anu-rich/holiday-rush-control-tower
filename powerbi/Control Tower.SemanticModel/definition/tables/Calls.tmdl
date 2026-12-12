@@ -1,0 +1,45 @@
+/// The call sheets: what to do, in this order.
+table Calls
+	lineageTag: d583b324-18cd-56b8-af97-9653a3540944
+
+	column 'Supplier ID'
+		dataType: string
+		isHidden
+		lineageTag: 29865a6c-b76a-5a50-b8ec-b11d1b68bba4
+		summarizeBy: none
+		sourceColumn: Supplier ID
+
+		annotation SummarizationSetBy = User
+
+	/// Order of the calls.
+	column 'No.'
+		dataType: int64
+		formatString: #,0
+		lineageTag: 804ebfaf-7248-5094-9e7f-9da3a8673fad
+		summarizeBy: none
+		sourceColumn: No.
+
+		annotation SummarizationSetBy = User
+
+	column 'What to say'
+		dataType: string
+		lineageTag: 2729f1ff-e6d2-51d0-9cc0-c007a5443cee
+		summarizeBy: none
+		sourceColumn: What to say
+
+		annotation SummarizationSetBy = User
+
+	partition Calls = m
+		mode: import
+		source =
+				let
+				    Rows = List.Combine(List.Transform(#"Call sheets", (sheet) => List.Transform(List.Positions(sheet[decision][steps]), (i) => [
+				        #"Supplier ID" = sheet[supplier][id],
+				        #"No." = i + 1,
+				        #"What to say" = sheet[decision][steps]{i}
+				    ]))),
+				    Result = Table.FromRecords(Rows, type table [#"Supplier ID" = text, #"No." = Int64.Type, #"What to say" = text])
+				in
+				    Result
+
+	annotation PBI_ResultType = Table
