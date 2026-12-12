@@ -146,14 +146,14 @@ ClassMethod Humidity() As %DynamicObject
 	set data = ""
 	try { set data = ##class(HRCT.Weather.Forecast).Summary() } catch {}
 	if '$isobject(data) || 'data.available {
-		quit {"id":"humidity", "title":"Damp air in the next 72 h", "value":"", "unit":"h", "label":"no forecast stored yet",
+		quit {"id":"humidity", "title":"Damp air, next 72 hours", "value":"", "unit":"h", "label":"no forecast stored yet",
 			"detail":"The forecast service has not stored readings yet.", "status":"watch", "series":[], "kpi":"HRCTHumidHours72h", "how":"how.html#humidity"}
 	}
 	set series = [], iter = data.hours.%GetIterator()
 	while iter.%GetNext(.k, .h) { do series.%Push({"t":(h.local), "value":(h.rh)}) }
 	set detail = data.windowHours_" h from "_##class(HRCT.Weather.Forecast).Local(data.start, 1)_". Peak "_data.maxRH_" percent"_$select(data.firstHumidLocal '= "":", damp from "_data.firstHumidLocal, 1:"")_". Source: "_data.sourceLabel_$select(data.fetchedLabel '= "":", "_data.fetchedLabel, 1:"")_"."
 	quit {
-		"id":"humidity", "title":"Damp air in the next 72 h",
+		"id":"humidity", "title":"Damp air, next 72 hours",
 		"value":(data.humidHours), "unit":"h", "label":("of "_data.windowHours_" h at "_data.threshold_" percent relative humidity or more"),
 		"detail":(detail),
 		"status":($select(data.humidHours >= data.minHours:"act", data.humidHours >= 1:"watch", 1:"ok")),
