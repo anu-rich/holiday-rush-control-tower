@@ -9,9 +9,11 @@ Class HRCT.Weather.Service Extends Ens.BusinessService
 
 Parameter ADAPTER = "Ens.InboundAdapter";
 
-/// auto (Open-Meteo, then the US National Weather Service, then the recorded forecast replayed by the
-/// weather container), open-meteo, nws or recorded.
-Property Source As %String(VALUELIST = ",auto,open-meteo,nws,recorded") [ InitialExpression = "auto" ];
+/// Empty (the default): the WEATHER_SOURCE setting decides, and without it the as-of setting
+/// (<method>HRCT.Weather.Forecast.DefaultSource</method>: the recording for a fixed as-of date, the live
+/// services for "today"). Or one of auto (Open-Meteo, then the US National Weather Service, then the
+/// recording replayed by the weather container), open-meteo, nws or recorded.
+Property Source As %String(VALUELIST = ",auto,open-meteo,nws,recorded");
 
 Parameter SETTINGS = "Source:Basic";
 
