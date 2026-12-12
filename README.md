@@ -7,7 +7,7 @@ Control Tower shows Sam which orders, which trucks can still bring them, whom to
 ![IPM module 1.2.0](https://img.shields.io/badge/IPM_module-1.2.0-blue) ![MIT](https://img.shields.io/badge/licence-MIT-green)
 
 **[Online demo](https://holiday-rush.developer.iris-cloud.app/)** (no login) ·
-[Video](https://youtu.be/uKiHLGF21xE) · [For judges](#for-judges-three-minutes) · [Install](#install) · [Bonus table](#bonus-table) ·
+[Video](https://youtu.be/bODyhFvyi04) · [For judges](#for-judges-three-minutes) · [Install](#install) · [Bonus table](#bonus-table) ·
 [Open Exchange](https://openexchange.intersystems.com/package/Holiday-Rush-Control-Tower-3) · [How this was built](#how-this-was-built)
 
 ![Sam's page: what stops today's orders, five figures, and the list for today](docs/control-tower.png)
@@ -256,7 +256,7 @@ and *Proof* says where to see it.
 | Complete the Survey | the contest's participant questionnaire, answered for this project on 2026-12-09 | + |
 | First Article on Developer Community |  |  |
 | Second Article on Developer Community |  |  |
-| Video | [demo of Sam's Monday morning on YouTube](https://youtu.be/uKiHLGF21xE), 2:38, recorded from the running application (it shows version 1.1.0) | + |
+| Video | [demo of Sam's Monday morning on YouTube](https://youtu.be/bODyhFvyi04), 2:31, recorded from the running application | + |
 
 Total: 23 points (Build Your Own Dataset 3, Embedded Python 3, Docker Container Usage 2, IPM Package Deployment 2, Online Demo 2, Implement an InterSystems Community Idea 4, Find a Bug in Supply Chain Orchestrator 3, Complete the Survey 1, Video 3).
 
@@ -312,7 +312,7 @@ SHA-256); they also close a line and change the as-of date. `BASE_URL`, `STREAML
 
 ## Demo video
 
-https://youtu.be/uKiHLGF21xE (2:38) shows version 1.1.0. `.github/workflows/video.yml` (started from the
+https://youtu.be/bODyhFvyi04 (2:31) shows version 1.2.0. `.github/workflows/video.yml` (started from the
 Actions tab) installs as above on a fresh GitHub-hosted runner and records Sam's Monday morning in the
 application's own pages with a browser script (`.github/scripts/video.py`). It is recorded automatically
 from the running application, with captions instead of a voice. The result is the workflow artifact
