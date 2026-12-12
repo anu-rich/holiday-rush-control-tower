@@ -114,12 +114,12 @@ def record(out):
 
         # 1. Sam's page
         film.goto(BASE + '/hrct/ui/', page.locator('#lines li'))
-        film.caption('23 of the 140 store orders due by Monday cannot be packed: 50 candy canes are missing.', 8)
-        film.caption('Sam, the warehouse manager, sees it in the first sentence, with the truck that has not come and who can deliver instead.', 9)
+        film.caption('23 of the 140 store orders due to ship by Monday cannot be packed: 50 packs of candy canes are missing.', 8)
+        film.caption('Sam, the warehouse manager, sees it in the first sentence, with the trucks that can still bring them and, as the last resort, another supplier.', 9)
         film.caption('Five figures for Friday, Dec 11: suppliers, expiring stock, the orders due, revenue against plan, damp air.', 8)
         film.show(page.locator('#h-today'), '"Today" starts with what stops today\'s baskets. Every line is an issue in Supply Chain Orchestrator.', 7)
         blocked = page.locator('li.line').first
-        film.show(blocked, 'Line 1: the truck with 440 candy canes was promised for Dec 9 and is 55 km away. North Pole Confections could send 50 in two days.', 10, 'center')
+        film.show(blocked, 'Line 1: one truck with 440 packs is overdue and 55 km away: call them first. The next, with 430, is promised for today. Last resort: buy 50.', 11, 'center')
 
         # 2. The supplier call in Streamlit
         blocked.locator('a.call-link').click()

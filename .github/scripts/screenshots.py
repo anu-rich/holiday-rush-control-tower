@@ -58,7 +58,7 @@ p { font-size: 20px; line-height: 1.45; color: #5d6676; margin: 0; }
 .foot { position: absolute; left: 56px; bottom: 40px; font-size: 16px; color: #5d6676; }
 </style></head><body>
 <div class="left"><img alt="" src="data:image/svg+xml;base64,%(logo)s"><h1>%(headline)s</h1>
-<p>Control Tower shows Sam which orders, which truck, whom to call, and who can deliver instead.</p></div>
+<p>Control Tower shows Sam which orders, which trucks can still bring them, whom to call, and who could deliver instead.</p></div>
 <img class="shot" alt="" src="data:image/png;base64,%(shot)s">
 <div class="foot">An application for InterSystems Supply Chain Orchestrator</div>
 </body></html>'''
@@ -107,7 +107,7 @@ def main(out):
         portal_login(page)
         page.goto(DASHBOARD, wait_until='networkidle')
         page.wait_for_timeout(10000)
-        shot(page, out, 'bi-dashboard.png', full=False)
+        shot(page, out, 'bi-dashboard.png', full=False)  # for checking only: not in the README
         # Streamlit scrolls inside the page, so a tall window shows each page whole
         streamlit = browser.new_context(viewport={'width': 1440, 'height': 2300})
         page = streamlit.new_page()

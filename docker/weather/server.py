@@ -28,7 +28,7 @@ SITE = (float(_query['latitude'][0]), float(_query['longitude'][0]))
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'hrct-weather/0.2'
+    server_version = 'hrct-weather/1.2'
 
     def do_GET(self):
         url = urlparse(self.path)

@@ -20,6 +20,12 @@ ClassMethod All(asOf As %String = "") As %DynamicObject
 	do result.tiles.%Push(..Orders(asOf))
 	do result.tiles.%Push(..Baskets(asOf))
 	do result.tiles.%Push(..Humidity())
+	// what each tile's SCO Business KPI measures, in words
+	set iter = result.tiles.%GetIterator()
+	while iter.%GetNext(.k, .tile) {
+		set label = ##class(HRCT.Actions).Definition(tile.kpi).label
+		set tile.kpiLabel = $select(label '= "":label, 1:tile.kpi)
+	}
 	quit result
 }
 
@@ -100,17 +106,17 @@ ClassMethod Orders(asOf As %String) As %DynamicObject
 	}
 	if packing.parts.%Size() > 2 set parts = parts_" and "_(packing.parts.%Size() - 2)_" more"
 	if packing.blocked {
-		set detail = "Missing: "_parts_" (orders worth USD "_$fnumber(packing.blockedValue, ",", 0)_" wait). "
+		set detail = "Missing: "_parts_"; USD "_$fnumber(packing.blockedValue, ",", 0)_" of baskets still to ship wait. "
 	} else {
 		set detail = "Stock covers every order due. "
 	}
 	set detail = detail_..N(data.orders)_" store "_$select(data.orders = 1:"order is", 1:"orders are")_" past the committed delivery date: "_..N(data.inTransit.orders)_" with carriers, "_..N(data.notShipped.orders)_" not shipped."
 	quit {
-		"id":"orders", "title":("Store orders due by "_packing.shipDayName),
+		"id":"orders", "title":("Store orders due to ship by "_packing.shipDayName),
 		"value":(packing.blocked), "unit":"", "label":("of "_..N(packing.due)_" cannot be packed"),
 		"detail":(detail),
 		"status":($select(packing.blocked >= 1:"act", data.orders >= 1:"watch", 1:"ok")),
-		"barsLabel":("Store orders due by "_packing.shipDayName), "barsUnit":"orders", "bars":(bars),
+		"barsLabel":("Store orders due to ship by "_packing.shipDayName_", "_##class(HRCT.Actions).Short(packing.shipDay)), "barsUnit":"orders", "bars":(bars),
 		"figures":{"due":(packing.due), "packable":(packing.packable), "blocked":(packing.blocked), "blockedValue":(packing.blockedValue),
 			"packableValue":(packing.packableValue), "missingUnits":(missing), "shipDay":(packing.shipDay), "lateToShip":(packing.late.orders),
 			"orders":(data.orders), "value":(data.value), "inTransit":(data.inTransit.orders), "notShipped":(data.notShipped.orders), "etaPassed":(data.etaPassed), "dueThisWeek":(data.dueThisWeek.orders), "oldestCommitted":(data.oldestCommitted)},

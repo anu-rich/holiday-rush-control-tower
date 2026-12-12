@@ -232,7 +232,9 @@ class TilesTest(unittest.TestCase):
         self.assertEqual(figures['etaPassed'], late['etaPassed'])
         packing = oracle.packing(ASOF)
         t = tile(self.tiles, 'orders')
-        self.assertEqual(t['title'], 'Store orders due by Monday')
+        self.assertEqual(t['title'], 'Store orders due to ship by Monday')
+        self.assertEqual(t['kpiLabel'], 'Parts that store orders wait for')
+        self.assertIn('USD 1,975 of baskets still to ship wait', t['detail'])
         self.assertEqual(t['value'], packing['blocked'])
         self.assertEqual((figures['due'], figures['packable'], figures['blocked']), (packing['due'], packing['packable'], packing['blocked']))
         self.assertAlmostEqual(figures['blockedValue'], packing['blockedValue'], places=2)
@@ -314,15 +316,15 @@ class PackingTest(unittest.TestCase):
             self.assertEqual((got['usable'], got['needed'], got['missing'], got['orders']),
                              (part['usable'], part['needed'], part['missing'], part['orders']), where)
             self.assertAlmostEqual(got['value'], part['value'], places=2, msg=where)
-            self.assertEqual([(s['uid'], s['supplierId'], s['units'], s['promised'], s['overdue']) for s in got['shipments']],
-                             [(s['uid'], s['supplierId'], s['units'], s['promised'], s['overdue']) for s in part['shipments']], where)
+            self.assertEqual([(s['uid'], s['supplierId'], s['units'], s['promised'], s['eta'], s['overdue'], s['byShipDay']) for s in got['shipments']],
+                             [(s['uid'], s['supplierId'], s['units'], s['promised'], s['eta'], s['overdue'], s['byShipDay']) for s in part['shipments']], where)
             for mine, theirs in zip(got['shipments'], part['shipments']):
                 self.assertEqual(mine['km'], None if theirs['km'] is None else int(theirs['km'] + 0.5), (where, mine['uid']))
             if part['backup'] is None:
                 self.assertIsNone(got['backup'], where)
             else:
-                self.assertEqual((got['backup']['supplierId'], got['backup']['covers'], got['backup']['leadTimeDays']),
-                                 (part['backup']['supplierId'], part['backup']['covers'], part['backup']['lead']), where)
+                self.assertEqual((got['backup']['supplierId'], got['backup']['covers'], got['backup']['leadTimeDays'], got['backup']['inTime'], got['backup']['arrives']),
+                                 (part['backup']['supplierId'], part['backup']['covers'], part['backup']['lead'], part['backup']['inTime'], part['backup']['arrives']), where)
                 self.assertAlmostEqual(got['backup']['cost'], part['backup']['cost'], places=2, msg=where)
 
     def test_the_snapshot_day(self):
@@ -340,8 +342,19 @@ class PackingTest(unittest.TestCase):
                          ('North Pole Confections', 50, 2, 132))
 
     def test_other_days(self):
-        for as_of in ('2026-12-09', '2026-12-10', '2026-12-20'):
+        for as_of in ('2026-12-09', '2026-12-10', '2026-12-14', '2026-12-20'):
             self.check(as_of, get('/packing?asOf=' + as_of))
+
+    def test_a_monday_when_nobody_is_in_time(self):
+        """On Monday, Dec 14 the ship day is Tuesday and the shortest lead time is 2 days: the answer names
+        the earliest supplier and says that it is too late for that day."""
+        body = get('/packing?asOf=2026-12-14')
+        self.assertEqual((body['shipDayName'], body['due'], body['blocked']), ('Tuesday', 151, 28))
+        part = body['parts'][0]
+        self.assertEqual((part['productId'], part['missing']), ('PART001', 62))
+        backup = part['backup']
+        self.assertEqual((backup['name'], backup['covers'], backup['inTime'], backup['arrives'], backup['arrivesName'], backup['cost']),
+                         ('North Pole Confections', 62, False, '2026-12-16', 'Wednesday', 163.68))
 
     def test_bad_date(self):
         status, _, _ = call('GET', API + '/packing?asOf=2026-13-01')
@@ -374,17 +387,26 @@ class TodayTest(unittest.TestCase):
         packing = oracle.packing(ASOF)
         part = packing['parts'][0]
         name = oracle.products()[part['productId']]['Name']
-        self.assertEqual(self.today['headline'], '%d of the %d store orders due by Monday cannot be packed: %d %s are missing.'
+        self.assertEqual(self.today['headline'], '%d of the %d store orders due to ship by Monday cannot be packed: %d %s are missing.'
                          % (packing['blocked'], packing['due'], part['missing'], name))
-        self.assertEqual(self.today['headline'], '23 of the 140 store orders due by Monday cannot be packed: 50 Candy Canes (12 ct) are missing.')
-        self.assertEqual(self.today['headlineDetail'], 'Shipment d9882c88 from Cocoa Ridge Chocolatiers carries 440 and was promised for Dec 9. '
-                         'North Pole Confections can deliver 50 in 2 days for USD 132. With the missing units in the building, all 140 orders can go.')
+        self.assertEqual(self.today['headline'], '23 of the 140 store orders due to ship by Monday cannot be packed: 50 Candy Canes (12 ct) are missing.')
+        self.assertEqual(self.today['headlineDetail'], 'Shipment d9882c88 from Cocoa Ridge Chocolatiers carries 440 and was promised for Dec 9: '
+                         'call them first. Shipment a4d7b9fc from Golden Oven Bakery carries 430 and is promised for today (carrier\'s ETA Dec 13). '
+                         'Last resort, if neither arrives by Monday: North Pole Confections can deliver 50 in 2 days for USD 132.')
+        self.assertEqual(self.today['packing']['shipDay'], '2026-12-14')
         line = self.today['lines'][0]
         self.assertEqual(line['title'], '23 store orders wait for 50 Candy Canes (12 ct)')
         self.assertEqual(line['text'], '140 store orders are due to ship by Monday, Dec 14; stock covers 117. 23 cannot be packed: the orders due need '
-                         '120 Candy Canes (12 ct), 70 can ship, 50 are missing. Shipment d9882c88 from Cocoa Ridge Chocolatiers carries 440; it was '
-                         'promised for Dec 9 and its last position is 55 km (34 miles) from the warehouse: call them today.')
-        self.assertEqual(line['backup'], 'If it will not arrive by Monday: North Pole Confections can deliver 50 in 2 days for USD 132.')
+                         '120 Candy Canes (12 ct), 70 can ship, 50 are missing. Overdue: shipment d9882c88 from Cocoa Ridge Chocolatiers with 440, '
+                         'promised for Dec 9, carrier\'s ETA Dec 8, 55 km (34 miles) away: call them first. Next: shipment a4d7b9fc from Golden Oven '
+                         'Bakery with 430, promised for today, carrier\'s ETA Dec 13, 98 km (61 miles) away. 4 more shipments with 747 are promised '
+                         'by Monday.')
+        self.assertEqual(line['backup'], 'Last resort, if neither arrives by Monday: North Pole Confections can deliver 50 in 2 days for USD 132.')
+        self.assertEqual(line['moneyLabel'], 'baskets still to ship in the store orders that wait')
+        # every truck that carries the part was looked at: the two that are named, four more by Monday, four later
+        trucks = oracle.packing(ASOF)['parts'][0]['shipments']
+        self.assertEqual((len(trucks), sum(1 for s in trucks if s['byShipDay']), sum(s['units'] for s in trucks[2:] if s['byShipDay'])), (10, 6, 747))
+        self.assertEqual([s['uid'][:8] for s in trucks[:2]], ['d9882c88', 'a4d7b9fc'])
         self.assertEqual(line['callSupplier'], 'SUP-0003')
         self.assertAlmostEqual(line['money'], packing['blockedValue'], places=2)
 
@@ -395,12 +417,30 @@ class TodayTest(unittest.TestCase):
         self.assertEqual(line['title'], 'Pack the 82 late store orders today; chase 87 that are on trucks')
         self.assertIn('82 store orders are past the committed ship date with goods still to pack (USD 4,909); stock covers all 82: pack them today.', line['text'])
 
+    def test_stock_line(self):
+        """Three of the five ship-first lots have their last day today: on Monday no store takes them."""
+        lots = oracle.ship_today(ASOF)
+        self.assertEqual((lots['lots'], lots['units'], lots['value']), (3, 3457, 19700.5))
+        line = next(line for line in self.today['lines'] if line['kind'] == 'stock')
+        self.assertEqual(line['title'], 'Ship 3 lots today and 2 more this week; pull 8 expired lots')
+        self.assertAlmostEqual(line['money'], lots['value'], places=2)
+        self.assertTrue(line['text'].startswith('Ship these 3 lots today; on Monday no store takes them (USD 19,701 at purchase value): '
+                                                'Peppermint Bark (8 oz) 1,560, Roasted Cinnamon Almonds (8 oz) 1,804, Gingerbread Cookies (10 ct) 93. '
+                                                'Ship 2 more this week'), line['text'])
+        self.assertTrue(line['text'].endswith('USD 369,162 of stock, at purchase value, can no longer go to stores.'), line['text'])
+
+    def test_golden_oven_truck(self):
+        """The Golden Oven line names its truck that can bring the missing part by Monday."""
+        line = next(line for line in self.today['lines'] if line['objectId'] == 'SUP-0002')
+        self.assertTrue(line['text'].startswith('Its shipment a4d7b9fc with 430 Candy Canes (12 ct) is promised for today (carrier\'s ETA Dec 13); '
+                                                '23 store orders wait for the part: ask about it. 106 of 292'), line['text'])
+
     def test_cocoa_ridge_line(self):
         """The supplier whose overdue truck carries the missing part gets a call, whatever its record."""
         line = next(line for line in self.today['lines'] if line['objectId'] == 'SUP-0003')
         self.assertEqual(line['title'], 'Call Cocoa Ridge Chocolatiers')
         self.assertTrue(line['text'].startswith('Shipment d9882c88 with 440 Candy Canes (12 ct) was promised for Dec 9 and has not arrived; '
-                                                '23 store orders wait for the part. 29 of 276 deliveries'), line['text'])
+                                                '23 store orders wait for the part. Its shipment 313fe7b5 with 160 more is promised for Dec 14. 29 of 276 deliveries'), line['text'])
         suppliers = [line['objectId'] for line in self.today['lines'] if line['kind'] == 'supplier']
         self.assertEqual(suppliers[0], 'SUP-0003', 'the supplier that holds up store orders is the first call')
 
@@ -475,7 +515,10 @@ class SupplierCallSheetTest(unittest.TestCase):
         self.assertEqual([(c['supplierId'], c['units'], c['parts']) for c in sheet['supplier']['backupCalls']], backup_calls('SUP-0002'))
         steps = sheet['decision']['steps']
         self.assertTrue(steps[0].startswith('Call Golden Oven Bakery now: confirm the 18 open purchase orders due Dec 12-18'), steps[0])
-        self.assertEqual(len(steps), 1 + len(sheet['supplier']['backupCalls']) + (1 if sheet['supplier']['noBackup'] else 0))
+        self.assertEqual(steps[1], 'Ask about shipment a4d7b9fc too: 430 Candy Canes (12 ct), promised for today, carrier\'s ETA Dec 13, '
+                         '98 km (61 miles) from the warehouse. 23 store orders due to ship by Monday wait for 50 Candy Canes (12 ct); '
+                         'this shipment would cover them.')
+        self.assertEqual(len(steps), 2 + len(sheet['supplier']['backupCalls']) + (1 if sheet['supplier']['noBackup'] else 0))
         self.assertIsNotNone(sheet['line'], 'the supplier line has its SCO issue')
 
     def test_cocoa_ridge_chocolatiers(self):
@@ -487,11 +530,12 @@ class SupplierCallSheetTest(unittest.TestCase):
         self.assertEqual(sheet['decision']['headline'], 'Call Cocoa Ridge Chocolatiers today')
         steps = sheet['decision']['steps']
         self.assertEqual(steps[0], 'Call Cocoa Ridge Chocolatiers now about shipment d9882c88: 440 Candy Canes (12 ct), promised for Dec 9, '
-                         '2 days overdue, last position 55 km (34 miles) from the warehouse. 23 store orders due by Monday wait for 50 Candy Canes (12 ct).')
-        self.assertEqual(steps[1], 'If it will not arrive by Monday, call North Pole Confections (on time for 94 percent of the dates asked, '
+                         '2 days overdue, last position 55 km (34 miles) from the warehouse. 23 store orders due to ship by Monday wait for 50 Candy Canes (12 ct).')
+        self.assertTrue(steps[1].startswith('Ask about shipment 313fe7b5 too: 160 Candy Canes (12 ct), promised for Dec 14, carrier\'s ETA Dec 12, 337 km'), steps[1])
+        self.assertEqual(steps[2], 'Last resort, if no shipment with Candy Canes (12 ct) arrives by Monday, call North Pole Confections (on time for 94 percent of the dates asked, '
                          '56 percent of its own promises): it can deliver 50 in 2 days for USD 132.')
-        self.assertTrue(steps[2].startswith('Also confirm the 14 open purchase orders due Dec 12-18 (USD 39,985'), steps[2])
-        self.assertEqual(len(steps), 3)
+        self.assertTrue(steps[3].startswith('Also confirm the 14 open purchase orders due Dec 12-18 (USD 39,985'), steps[3])
+        self.assertEqual(len(steps), 4)
         self.assertEqual([(b['uid'][:8], b['productId']) for b in sheet['supplier']['blocking']], [('d9882c88', 'PART001')])
         self.assertIsNotNone(sheet['line'], 'the supplier line has its SCO issue')
 

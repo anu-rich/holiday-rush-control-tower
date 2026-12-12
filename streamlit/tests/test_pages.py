@@ -40,6 +40,10 @@ class SupplierCallPageTest(unittest.TestCase):
         self.assertIn('Who can cover the parts due', text)
         self.assertTrue(at.text_area, 'a note can be written for the SCO issue')
         self.assertIn('Called Golden Oven Bakery about the 18 purchase orders due Dec 12-18.', at.text_area[0].value)
+        self.assertIn('Ask about shipment a4d7b9fc too: 430 Candy Canes (12 ct), promised for today', text)
+        warnings = ' '.join(w.value for w in at.warning)
+        self.assertIn('On the way: shipment a4d7b9fc with 430 Candy Canes (12 ct)', warnings)
+        self.assertIn('promised for Dec 11, carrier\'s ETA Dec 13, 98 km (61 miles) from the warehouse', warnings)
 
     def test_the_first_supplier_is_the_one_that_holds_up_store_orders(self):
         at = page('supplier_call.py')
@@ -61,7 +65,7 @@ class SupplierCallPageTest(unittest.TestCase):
         self.assertIn('call North Pole Confections', text)
         errors = ' '.join(e.value for e in at.error)
         self.assertIn('Overdue: shipment d9882c88 with 440 Candy Canes (12 ct)', errors)
-        self.assertIn('23 store orders due by Monday wait for 50 of them', errors)
+        self.assertIn('23 store orders due to ship by Monday wait for 50 of them', errors)
         self.assertTrue(at.text_area, 'a note can be written for the SCO issue')
         self.assertIn('Called Cocoa Ridge Chocolatiers about shipment d9882c88 (440 Candy Canes (12 ct), promised for Dec 9). '
                       'If it does not arrive by Monday: North Pole Confections.', at.text_area[0].value)

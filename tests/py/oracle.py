@@ -17,6 +17,11 @@ Rules, for an as-of date D (calendar days, times compared as written in the file
   that are not alternates). A lot can be used when it expires 22 days or more after the ship day.
   Orders are served by CommittedShipDate, RequestedDeliveryDate, ID; an order gets all its parts
   or none.
+- Trucks: every shipment on the way that carries a missing part, the overdue ones first, then by
+  promised date, the nearer one first. Who can deliver instead: a supplier with spare capacity whose
+  lead time (calendar days) ends by the ship day; when there is none, the one with the shortest
+  lead time within 7 days, marked as too late.
+- Ship today: lots with 22 to 28 days left that have 21 or fewer left on the ship day.
 - A lot is in stock when its quantity is above 0. Days left = expiration date - D. Expired: 0 or
   fewer; too soon to ship: 1 to 21; ship first: 22 to 28 (it leaves the ship window within 7 days).
 - Unit cost of a part = purchase order line value / quantity; basket price = sales order line value
@@ -155,11 +160,13 @@ def suppliers(as_of):
         promised = _time(r['CommittedDeliveryDate'])
         if promised and (arrived - promised).total_seconds() / 3600 > LATE_HOURS:
             s['latePromised'] += 1
-    blocking = collections.defaultdict(list)
+    blocking, carrying = collections.defaultdict(list), collections.defaultdict(list)
     for part in packing(as_of)['parts']:
         for shipment in part['shipments']:
             if shipment['overdue']:
                 blocking[shipment['supplierId']].append((shipment['uid'], part['productId']))
+            elif shipment['byShipDay']:
+                carrying[shipment['supplierId']].append((shipment['uid'], part['productId']))
     first, last = day + datetime.timedelta(days=1), day + datetime.timedelta(days=DUE_DAYS)
     due = {}
     for po in rows('purchaseOrders.csv'):
@@ -184,7 +191,7 @@ def suppliers(as_of):
             'dueOrders': s['dueOrders'], 'dueValue': round(value[sid], 2),
             'dueUnits': sum(items[sid].values()),
             'items': sorted(items[sid].items(), key=lambda kv: (-kv[1], kv[0])),
-            'latePromised': s['latePromised'], 'blocking': sorted(blocking[sid]),
+            'latePromised': s['latePromised'], 'blocking': sorted(blocking[sid]), 'carrying': carrying[sid],
             'call': (late_pct >= CALL_SHARE and s['dueOrders'] > 0) or bool(blocking[sid]),
         })
     return out
@@ -327,30 +334,39 @@ def packing(as_of):
         shipments = []
         for uid, units in carried[c].items():
             r = on_the_way[uid]
-            promised = _day(r['CommittedDeliveryDate'])
+            promised, eta = _day(r['CommittedDeliveryDate']), _day(r['ETA'])
             here, there = r['LatestCoordinate'].strip(), warehouse.get(r['DestinationId'], '').strip()
             shipments.append({'uid': uid, 'supplierId': r['SupplierId'], 'units': units,
                               'promised': promised.isoformat() if promised else '',
+                              'eta': eta.isoformat() if eta else '',
                               'overdue': bool(promised and promised < day),
+                              'byShipDay': bool(promised and promised <= ship),
                               'km': _km(here, there) if here and there else None})
-        shipments.sort(key=lambda s: (not s['overdue'], s['promised'], s['uid']))
+        shipments.sort(key=lambda s: (not s['overdue'], s['promised'], float('inf') if s['km'] is None else s['km'], s['uid']))
         missing = needed[c] - usable[c]
         overdue = {s['supplierId'] for s in shipments if s['overdue']}
-        best = None
-        for (supplier, part), offer in offers.items():
-            if part != c or supplier in overdue or offer['lead'] > (ship - day).days or shares[supplier] >= CALL_SHARE:
-                continue
-            covers = min(offer['spare'], missing)
-            key = (-covers, shares[supplier], offer['lead'], offer['cost'], supplier)
-            if best is None or key < best[0]:
-                best = (key, supplier, offer, covers)
+        best, in_time = None, True
+        for limit in ((ship - day).days, BACKUP_LEAD_DAYS):
+            for (supplier, part), offer in offers.items():
+                if part != c or supplier in overdue or offer['lead'] > limit or shares[supplier] >= CALL_SHARE:
+                    continue
+                covers = min(offer['spare'], missing)
+                key = ((-covers, shares[supplier], offer['lead'], offer['cost'], supplier) if in_time
+                       else (offer['lead'], -covers, shares[supplier], offer['cost'], supplier))
+                if best is None or key < best[0]:
+                    best = (key, supplier, offer, covers)
+            if best is not None:
+                break
+            in_time = False
         parts.append({
             'productId': c, 'usable': usable[c], 'needed': needed[c], 'missing': missing,
             'orders': sum(1 for p in short.values() if c in p),
             'value': round(sum(value[o] for o, p in short.items() if c in p), 2),
             'shipments': shipments,
             'backup': None if best is None else {'supplierId': best[1], 'covers': best[3], 'lead': best[2]['lead'],
-                                                 'unitCost': best[2]['cost'], 'cost': round(best[3] * best[2]['cost'], 2)}})
+                                                 'unitCost': best[2]['cost'], 'cost': round(best[3] * best[2]['cost'], 2),
+                                                 'inTime': in_time,
+                                                 'arrives': (day + datetime.timedelta(days=int(best[2]['lead']))).isoformat()}})
     parts.sort(key=lambda p: (-p['value'], p['productId']))
     return {
         'shipDay': ship.isoformat(), 'due': len(orders), 'packable': len(packed), 'blocked': len(short),
@@ -451,6 +467,25 @@ def stock_bands(as_of):
         b['value'] = round(b['value'], 2)
     sensitive['value'] = round(sensitive['value'], 2)
     return bands, sensitive
+
+
+def ship_today(as_of):
+    """Lots that can ship today but not on the next ship day: 22 to 28 days left today, 21 or fewer
+    on the ship day. {lots, units, value at unit cost, names}."""
+    day, ship = _date(as_of), ship_day(as_of)
+    cost, info = unit_costs(), products()
+    out = {'lots': 0, 'units': 0.0, 'value': 0.0, 'names': []}
+    for r in sorted(rows('productInventory.csv'), key=lambda r: (r['ExpirationDate'], r['id'])):
+        if float(r['Quantity'] or 0) <= 0 or not r['ExpirationDate'].strip():
+            continue
+        expires = _day(r['ExpirationDate'])
+        if SHIP_WINDOW_DAYS < (expires - day).days <= SHIP_WINDOW_DAYS + SHIP_FIRST_DAYS and (expires - ship).days <= SHIP_WINDOW_DAYS:
+            out['lots'] += 1
+            out['units'] += float(r['Quantity'])
+            out['value'] += float(r['Quantity']) * cost.get(r['ProductId'], 0)
+            out['names'].append(info[r['ProductId']]['Name'])
+    out['value'] = round(out['value'], 2)
+    return out
 
 
 def next_lot(item, as_of, window=SHIP_WINDOW_DAYS):
@@ -599,7 +634,9 @@ def today(as_of, humid_hours=None):
         lines.append((4, 0, 'humidity', SITE, sensitive['value']))
     clear = bands['expired']['value'] + bands['window']['value']
     if bands['expired']['units'] or bands['window']['units']:
-        lines.append((5, 0, 'stock', SITE, round(clear, 2)))
+        # the amount at stake today: the lots that must ship today; without such lots, what can no longer go to stores
+        today_lots = ship_today(as_of)
+        lines.append((5, 0, 'stock', SITE, today_lots['value'] if today_lots['lots'] else round(clear, 2)))
     for b in baskets(as_of):
         if b['above']:
             lines.append((6, 0, 'plan', b['id'], b['atRisk']))

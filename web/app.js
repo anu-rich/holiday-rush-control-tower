@@ -114,12 +114,18 @@ function renderTiles(data, kpis) {
     node.querySelector('.unit').textContent = t.unit === 'USD' ? '' : t.unit;
     node.querySelector('.label').textContent = t.label;
     const chart = node.querySelector('.chart');
-    if (t.bars && t.bars.length) chart.append(bars(t));
+    if (t.bars && t.bars.length) {
+      // the bars can show another measure than the big number: say which
+      if (t.barsLabel) chart.append(el('p', { class: 'bars-label', text: t.barsLabel }));
+      chart.append(bars(t));
+    }
     if (t.series) chart.append(sparkline(t));
     node.querySelector('.detail').textContent = t.detail;
     if (t.id === 'humidity') node.querySelector('.detail').after(attribution(t));
     const k = kpis[t.kpi];
-    node.querySelector('.kpi').textContent = 'SCO KPI ' + t.kpi + ': ' + (k === undefined ? '…' : k);
+    const kpi = node.querySelector('.kpi');
+    kpi.textContent = 'SCO KPI: ' + (t.kpiLabel || t.kpi) + ': ' + (k === undefined ? '…' : k);
+    kpi.title = 'SCO Business KPI ' + t.kpi;
     const how = node.querySelector('.how');
     how.href = t.how;
     box.append(node);
@@ -193,6 +199,11 @@ function loadToday() {
     supplierCall = (today.links && today.links.supplierCall) || '';
     const nav = document.getElementById('supplier-call-link');
     if (nav && supplierCall) { nav.href = supplierCall + '/'; nav.hidden = false; }
+    if (today.packing && today.packing.shipDay) {
+      const ship = new Date(today.packing.shipDay + 'T12:00:00Z');
+      document.getElementById('shipday').textContent = ship.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+      document.getElementById('shipday-part').hidden = false;
+    }
     const box = document.getElementById('headline-box');
     if (today.headline) {
       document.getElementById('headline').textContent = today.headline;

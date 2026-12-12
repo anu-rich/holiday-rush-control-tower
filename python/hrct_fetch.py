@@ -23,7 +23,7 @@ import time
 import urllib.parse
 import urllib.request
 
-USER_AGENT = 'holiday-rush-control-tower/0.2 (+https://github.com/anu-rich/holiday-rush-control-tower)'
+USER_AGENT = 'holiday-rush-control-tower/1.2 (+https://github.com/anu-rich/holiday-rush-control-tower)'
 
 
 class DatasetError(Exception):

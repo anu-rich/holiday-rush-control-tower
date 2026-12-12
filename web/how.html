@@ -26,7 +26,8 @@
     </div>
   </header>
   <main class="wrap doc">
-    <p>Every figure comes from the CrunchCo dataset loaded into SCO's data model (<code>SC_Data</code>), computed for one
+    <p>Every figure comes from the CrunchCo dataset loaded into SCO's data model (<code>SC_Data</code>), except the weather (a
+      recording, see below) and the suppliers' spare capacity (this application's own, made-up dataset). It is computed for one
       <strong>as-of date</strong>: 2026-12-11 by default, the day the snapshot was taken, so the numbers stay the same on every day
       you look. Days are calendar days. Stock is valued at the purchase price of each part (purchase order line value / quantity);
       baskets at their selling price (sales order line value / quantity). The REST API returns the exact figures; SCO's Business KPIs
@@ -43,7 +44,7 @@
         <tr><td>2</td><td>Pack and chase late store orders</td><td>KPI <code>HRCTOrdersToChase</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>value of the store orders past the committed delivery date</td></tr>
         <tr><td>3</td><td>Call a supplier</td><td>KPI <code>HRCTSuppliersToCall</code> on cube <code>HRCTSupplierRisk</code></td><td>supplier</td><td>value of its open purchase orders due in the next 7 days</td></tr>
         <tr><td>4</td><td>Damp air</td><td>an external-event issue created through SCO's Data API</td><td>damp spell</td><td>purchase value of the cookies, candy and snacks in the building that can still ship</td></tr>
-        <tr><td>5</td><td>Stock: ship first, then pull</td><td>KPI <code>HRCTStockToClear</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>already lost: purchase value of expired lots and lots too close to expiry</td></tr>
+        <tr><td>5</td><td>Stock: ship first, then pull</td><td>KPI <code>HRCTStockToClear</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>purchase value of the lots that must ship today; without such lots, of what can no longer go to stores: expired lots and lots too close to expiry</td></tr>
         <tr><td>6</td><td>Raise a basket's plan</td><td>KPI <code>HRCTBasketsAbovePlan</code> on cube <code>HRCTBasketPlan</code></td><td>basket</td><td>units booked above plan, at the basket price</td></tr>
       </tbody>
     </table>
@@ -68,12 +69,19 @@
       <dt>Who gets the stock</dt><dd>orders are served by committed ship date, then requested delivery date, then order id. An order
         gets all its parts or none; an order that cannot be packed takes nothing.</dd>
       <dt>Missing</dt><dd>for a part that stops an order: what all orders due need of it, minus the usable stock.</dd>
-      <dt>The truck</dt><dd>shipments on the way (not delivered by the as-of date) that carry the part, the ones past their promised
-        (committed) arrival date first. The distance is the straight line from the shipment's last reported position to its
-        destination.</dd>
-      <dt>Who can deliver instead</dt><dd>a supplier from this application's own dataset of spare capacity that can deliver the part
-        by the ship day and was late on less than 20 percent of its own deliveries; suppliers of the overdue shipments are left out.
-        The price is its confirmed price per unit times the missing units.</dd>
+      <dt>The amount</dt><dd>the value of the baskets still to ship in the orders that wait, not of the whole orders: some of them
+        are partly shipped.</dd>
+      <dt>The trucks</dt><dd>every shipment on the way (not delivered by the as-of date) that carries the part is looked at, in
+        this order: the ones past their promised (committed) arrival date first, then by promised date, the nearer one first. The
+        page names the first overdue shipment ("call them first") and the next one that is not overdue and is promised by the
+        ship day, each with its units, promised date, the carrier's ETA and its distance; it counts the other shipments promised
+        by the ship day; the ones promised later are not mentioned. <code>GET /hrct/api/v1/packing</code> lists all of them. The
+        distance is the straight line from the shipment's last reported position to its destination.</dd>
+      <dt>Who can deliver instead</dt><dd>the last resort, after the trucks: a supplier from this application's own, made-up dataset
+        of spare capacity that can deliver the part by the ship day (lead time in calendar days) and was late on less than 20
+        percent of its own deliveries against the date asked; suppliers of the overdue shipments are left out. The price is its
+        confirmed price per unit times the missing units. When nobody can deliver by the ship day, the page says so and names the
+        supplier with the shortest lead time within 7 days, with the day it would arrive.</dd>
       <dt>In SCO</dt><dd>the issue KPI <code>HRCTPartsBlocking</code> raises one issue per part that store orders wait for.
         <code>GET /hrct/api/v1/packing</code> returns the whole answer, with the orders that wait.</dd>
     </dl>
@@ -94,7 +102,7 @@
         record, with an overdue shipment that carries a part store orders wait for (see above). The line lists the two products
         with the most units due.</dd>
       <dt>Backup</dt><dd>for every part due from a supplier, the supplier to call if it cannot confirm: another supplier that confirmed
-        spare weekly capacity for that part, delivers within 7 days and was late on less than 20 percent of its own deliveries; among
+        spare weekly capacity for that part, delivers within 7 days and was late on less than 20 percent of its own deliveries against the date asked; among
         them the one that covers most of the units due, then the one late least often, then the shortest lead time and the lowest
         price. The spare capacity is this application's own dataset (<code>data/capacity</code>, in SCO's object
         <code>ProductionCapacity</code>; made up like the contest data, see how it was made in the README). The line names the two
@@ -115,6 +123,8 @@
       <dt>Too close to expiry to ship</dt><dd>1 to 21 days left: stores need three weeks of shelf life (the contest's rule for the
         next-lot API), so these lots can no longer ship to stores.</dd>
       <dt>Ship first</dt><dd>22 to 28 days left: these lots leave the ship window within 7 days, so they go out first this week.</dd>
+      <dt>Ship today</dt><dd>the ship-first lots that will have 21 days or fewer left on the next ship day: on that day no store
+        takes them, so today is their last day. The line's amount is their purchase value.</dd>
       <dt>Next lot to pick</dt><dd><code>GET /hrct/api/v1/items/{item}/next-lot</code> returns the in-stock lot that expires next among
         the lots with more than 21 days left.</dd>
     </dl>

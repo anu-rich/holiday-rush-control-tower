@@ -151,8 +151,9 @@ except (BIError, hrctapi.APIError) as error:
     st.stop()
 
 day = datetime.date.fromisoformat(asof['date'])
-st.caption('CrunchCo Distribution Center · data as of %s · figures from IRIS BI cubes, read live through '
-           'the IRIS BI REST API' % day.strftime('%a, %b %d, %Y').replace(' 0', ' '))
+st.caption('CrunchCo Distribution Center · data as of %s · charts and tables from IRIS BI cubes, read live through '
+           'the IRIS BI REST API; the boxes about shipments and the calls come from the application\'s own API'
+           % day.strftime('%a, %b %d, %Y').replace(' 0', ' '))
 
 if not everyone:
     st.error('IRIS BI returned no suppliers. Reload this page in a minute.')
@@ -182,12 +183,20 @@ st.markdown('%s · %.1f %% of its deliveries arrived more than %d h after the re
 blocking = sheet['supplier'].get('blocking') or []
 for held in blocking:
     where = ', last position %d km (%d miles) from the warehouse' % (held['km'], held['miles']) if held.get('km') is not None else ''
-    st.error('**Overdue: shipment %s with %s %s**, promised for %s, %d %s overdue%s. %d store %s due by %s wait for %s of them (%s).'
+    st.error('**Overdue: shipment %s with %s %s**, promised for %s, %d %s overdue%s. %d store %s due to ship by %s wait for %s of them (%s of baskets still to ship).'
              % (held['short'], '{:,}'.format(int(held['units'])), held['name'],
                 datetime.date.fromisoformat(held['promised']).strftime('%b %d').replace(' 0', ' '),
                 held['daysOverdue'], 'day' if held['daysOverdue'] == 1 else 'days', where,
                 held['orders'], 'order' if held['orders'] == 1 else 'orders', held['shipDayName'],
                 '{:,}'.format(int(held['missing'])), _usd(held['value'])))
+for coming in (sheet['supplier'].get('carrying') or [])[:2]:
+    where = ', %d km (%d miles) from the warehouse' % (coming['km'], coming['miles']) if coming.get('km') is not None else ''
+    eta = ', carrier\'s ETA %s' % datetime.date.fromisoformat(coming['eta']).strftime('%b %d').replace(' 0', ' ') if coming.get('eta') else ''
+    st.warning('**On the way: shipment %s with %s %s**, promised for %s%s%s. %d store %s due to ship by %s wait for %s of them.'
+               % (coming['short'], '{:,}'.format(int(coming['units'])), coming['name'],
+                  datetime.date.fromisoformat(coming['promised']).strftime('%b %d').replace(' 0', ' '), eta, where,
+                  coming['orders'], 'order' if coming['orders'] == 1 else 'orders', coming['shipDayName'],
+                  '{:,}'.format(int(coming['missing']))))
 m1, m2, m3, m4 = st.columns(4)
 m1.metric('Deliveries to date', '{:,}'.format(supplier['delivered']))
 m2.metric('More than %d h late' % sheet['lateHours'], '{:,}'.format(supplier['late']),

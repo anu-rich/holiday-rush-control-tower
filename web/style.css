@@ -58,6 +58,7 @@ h2 { margin: 0; font-size: 1.15rem; }
 .bars .fill { height: 100%; background: var(--bar); border-radius: 3px; }
 .bars .fill.flag { background: var(--bar-flag); }
 .bars .num { font-variant-numeric: tabular-nums; text-align: right; }
+.bars-label { margin: 0 0 0.25rem; font-size: 0.72rem; color: var(--muted); }
 .spark { width: 100%; height: 4.2rem; display: block; }
 .spark .line { fill: none; stroke: var(--accent); stroke-width: 1.6; }
 .spark .area { fill: var(--accent); opacity: 0.12; }

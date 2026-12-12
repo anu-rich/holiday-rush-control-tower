@@ -193,7 +193,8 @@ $select(+whole = 0:0, 1:+$normalize((part * 100) / whole, 2))
 /// backupCalls: [{supplierId, name, units, parts, leadTimeDays, latePct, onTimePct,
 /// promisedOnTimePct, items}], noBackup: [{productId, name, units}], blocking: [{uid, short,
 /// productId, name, units, promised, daysOverdue, km, miles, orders, missing, value, shipDay,
-/// shipDayName, backup}], blockedOrders, callLate, call}]}. A supplier gets a call (call) when it
+/// shipDayName, backup}], blockedOrders, carrying: [the same for its shipments with such a part
+/// that are not overdue and promised by the ship day], callLate, call}]}. A supplier gets a call (call) when it
 /// was late against the requested date on CALLSHARE of its deliveries or more and has orders due
 /// (callLate), or when it has such an overdue shipment.
 ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
@@ -246,14 +247,20 @@ ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 	while iter.%GetNext(.k, .part) {
 		set ships = part.shipments.%GetIterator()
 		while ships.%GetNext(.j, .ship) {
-			if ('ship.overdue) || (ship.supplierId = "") continue
+			if ship.supplierId = "" continue
+			if ('ship.overdue) && ('ship.byShipDay) continue
 			set hold = {"uid":(ship.uid), "short":(ship.short), "productId":(part.productId), "name":(part.name), "units":(ship.units),
 				"promised":(ship.promised), "daysOverdue":(ship.daysOverdue), "km":(ship.km), "miles":(ship.miles),
 				"orders":(part.orders), "missing":(part.missing), "value":(part.value),
-				"shipDay":(packing.shipDay), "shipDayName":(packing.shipDayName), "backup":(part.backup)}
+				"eta":(ship.eta), "shipDay":(packing.shipDay), "shipDayName":(packing.shipDayName), "backup":(part.backup)}
 			if ship.km = "" do hold.%Set("km", "", "null"), hold.%Set("miles", "", "null")
 			if '$isobject(part.backup) do hold.%Set("backup", "", "null")
 			set supplier = ship.supplierId
+			if 'ship.overdue {
+				// not overdue, promised by the ship day: it can still bring the part in time
+				set coming(supplier, $increment(coming(supplier))) = hold
+				continue
+			}
 			set held(supplier, $increment(held(supplier))) = hold
 			if part.orders > $get(heldOrders(supplier)) set heldOrders(supplier) = part.orders
 		}
@@ -312,7 +319,13 @@ ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 			quit:n=""
 			do blocking.%Push(hold)
 		}
-		set entry.blocking = blocking, entry.blockedOrders = +$get(heldOrders(id))
+		set carrying = [], n = ""
+		for {
+			set n = $order(coming(id, n), 1, hold)
+			quit:n=""
+			do carrying.%Push(hold)
+		}
+		set entry.blocking = blocking, entry.blockedOrders = +$get(heldOrders(id)), entry.carrying = carrying
 		set callLate = ((share(id) >= ..#CALLSHARE) && (dueOrders > 0))
 		do entry.%Set("callLate", callLate, "boolean")
 		do entry.%Set("call", (callLate || (blocking.%Size() > 0)), "boolean")
@@ -370,9 +383,10 @@ ClassMethod Capacity(Output offers)
 /// <var>maxLead</var> days (BACKUPLEADDAYS when not given) and was late on less than CALLSHARE of its
 /// own deliveries; among them the one that covers most of the units, then the one late least often,
 /// then the shortest lead time, the lowest price and the lowest id. Suppliers that are subscripts of
-/// <var>excluded</var> are left out too. Returns {supplierId, name, covers, spareUnits,
+/// <var>excluded</var> are left out too. With <var>earliest</var> the shortest lead time comes first,
+/// then the units covered. Returns {supplierId, name, covers, spareUnits,
 /// leadTimeDays, unitCost, premiumPct, latePct, capacityUid} or "" when no supplier qualifies.
-ClassMethod Backup(p As %String, units As %Numeric, supplier As %String, ByRef offers, ByRef share, ByRef names, price As %Numeric = 0, maxLead As %String = "", ByRef excluded) As %DynamicObject [ Private ]
+ClassMethod Backup(p As %String, units As %Numeric, supplier As %String, ByRef offers, ByRef share, ByRef names, price As %Numeric = 0, maxLead As %String = "", ByRef excluded, earliest As %Boolean = 0) As %DynamicObject [ Private ]
 {
 	if maxLead = "" set maxLead = ..#BACKUPLEADDAYS
 	set (best, bestKey) = "", other = ""
@@ -382,12 +396,13 @@ ClassMethod Backup(p As %String, units As %Numeric, supplier As %String, ByRef o
 		if (other = supplier) || $data(excluded(other)) || ($listget(offer, 2) > maxLead) || ($get(share(other), 1) >= ..#CALLSHARE) continue
 		set covers = $select($listget(offer, 1) < units:$listget(offer, 1), 1:units)
 		set key = $listbuild(-covers, $get(share(other)), $listget(offer, 2), $listget(offer, 3), other)
+		if earliest set key = $listbuild($listget(offer, 2), -covers, $get(share(other)), $listget(offer, 3), other)
 		if (best = "") || ..Before(key, bestKey) set best = other, bestKey = key
 	}
 	if best = "" quit ""
 	set offer = offers(p, best), cost = $listget(offer, 3)
 	quit {
-		"supplierId":(best), "name":($get(names(best))), "covers":(-$listget(bestKey, 1)),
+		"supplierId":(best), "name":($get(names(best))), "covers":(+$select($listget(offer, 1) < units:$listget(offer, 1), 1:units)),
 		"spareUnits":($listget(offer, 1)), "leadTimeDays":($listget(offer, 2)), "unitCost":(cost),
 		"premiumPct":($select(+price:+$normalize(((cost - price) * 100) / price, 1), 1:0)),
 		"latePct":(..Pct($get(share(best)), 1)), "capacityUid":($listget(offer, 4))
@@ -697,13 +712,16 @@ ClassMethod Packing(asOf As %String = "") As %DynamicObject
 	for {
 		set c = $order(block(c), 1, orders)
 		quit:c=""
-		kill sorted, excluded
+		kill sorted, excluded, distance
 		set s = ""
 		for {
 			set s = $order(carried(c, s), 1, units)
 			quit:s=""
-			set promised = $listget(way(s), 2)
-			set sorted($select((promised '= "") && (promised < today):0, 1:1), +promised, s) = units
+			set w = way(s), promised = $listget(w, 2), to = $listget(w, 5)
+			set km = ..Km($listget(w, 4), $select(to = "":"", 1:$get(place(to))))
+			set distance(s) = km
+			// overdue first, then by promised date, the nearer one first
+			set sorted($select((promised '= "") && (promised < today):0, 1:1), +promised, $select(km = "":999999, 1:+km), s) = units
 		}
 		set shipments = [], k = ""
 		for {
@@ -713,32 +731,44 @@ ClassMethod Packing(asOf As %String = "") As %DynamicObject
 			for {
 				set d = $order(sorted(k, d))
 				quit:d=""
-				set s = ""
+				set far = ""
 				for {
-					set s = $order(sorted(k, d, s), 1, units)
-					quit:s=""
-					set w = way(s), supplier = $listget(w, 1), promised = $listget(w, 2), eta = $listget(w, 3), to = $listget(w, 5)
-					set km = ..Km($listget(w, 4), $select(to = "":"", 1:$get(place(to))))
-					set item = {"uid":(s), "short":($extract(s, 1, 8)), "supplierId":(supplier),
-						"supplierName":($select(supplier = "":"", 1:$get(names(supplier)))), "units":(+units),
-						"promised":($select(promised = "":"", 1:$zdate(promised, 3))), "eta":($select(eta = "":"", 1:$zdate(eta, 3))),
-						"daysOverdue":($select(k = 0:today - promised, 1:0))}
-					do item.%Set("overdue", (k = 0), "boolean")
-					if km = "" {
-						do item.%Set("km", "", "null"), item.%Set("miles", "", "null")
-					} else {
-						set item.km = +$normalize(km, 0), item.miles = +$normalize(km / 1.609344, 0)
+					set far = $order(sorted(k, d, far))
+					quit:far=""
+					set s = ""
+					for {
+						set s = $order(sorted(k, d, far, s), 1, units)
+						quit:s=""
+						set w = way(s), supplier = $listget(w, 1), promised = $listget(w, 2), eta = $listget(w, 3), km = distance(s)
+						set item = {"uid":(s), "short":($extract(s, 1, 8)), "supplierId":(supplier),
+							"supplierName":($select(supplier = "":"", 1:$get(names(supplier)))), "units":(+units),
+							"promised":($select(promised = "":"", 1:$zdate(promised, 3))), "eta":($select(eta = "":"", 1:$zdate(eta, 3))),
+							"daysOverdue":($select(k = 0:today - promised, 1:0))}
+						do item.%Set("overdue", (k = 0), "boolean")
+						do item.%Set("byShipDay", ((promised '= "") && (promised <= shipDay)), "boolean")
+						if km = "" {
+							do item.%Set("km", "", "null"), item.%Set("miles", "", "null")
+						} else {
+							set item.km = +$normalize(km, 0), item.miles = +$normalize(km / 1.609344, 0)
+						}
+						do shipments.%Push(item)
+						if (k = 0) && (supplier '= "") set excluded(supplier) = ""
 					}
-					do shipments.%Push(item)
-					if (k = 0) && (supplier '= "") set excluded(supplier) = ""
 				}
 			}
 		}
 		set missing = needed(c) - $get(usable(c))
 		set part = {"productId":(c), "name":($listget($get(info(c)), 1)), "usable":(+$get(usable(c))), "needed":(+needed(c)),
 			"missing":(missing), "orders":(+orders), "value":(..Money($get(blockValue(c)))), "shipments":(shipments)}
-		set backup = ..Backup(c, missing, "", .offers, .share, .names, $get(cost(c)), shipDay - today, .excluded)
+		set backup = ..Backup(c, missing, "", .offers, .share, .names, $get(cost(c)), shipDay - today, .excluded), inTime = 1
+		if '$isobject(backup) {
+			// nobody delivers by the ship day: the earliest supplier within BACKUPLEADDAYS days, too late for that day
+			set backup = ..Backup(c, missing, "", .offers, .share, .names, $get(cost(c)), ..#BACKUPLEADDAYS, .excluded, 1), inTime = 0
+		}
 		if $isobject(backup) {
+			do backup.%Set("inTime", inTime, "boolean")
+			set arrives = today + backup.leadTimeDays
+			set backup.arrives = $zdate(arrives, 3), backup.arrivesName = ..DayName(arrives)
 			set backup.cost = ..Money(backup.covers * backup.unitCost)
 			set backup.onTimePct = ..Pct(1 - $get(share(backup.supplierId)), 1), backup.promisedOnTimePct = +$get(kept(backup.supplierId))
 			set part.backup = backup
@@ -867,12 +897,17 @@ ClassMethod SiteSupplierFact(facilityId As %String, field As %String) As %String
 /// Lots in stock by days left on the as-of date: {asOf, shipWindowDays, totalLots, totalUnits,
 /// totalValue, bands: {expired, window, shipFirst, later: {lots, units, value}}, windowPct,
 /// expiredPct, expiredLots: [...], shipFirstLots: [...], sensitive: {categories, lots, units, value},
+/// shipToday: {lots, units, value} (ship-first lots that no store takes on the next ship day; each
+/// ship-first lot says so in "today"), shipDay, shipDayName,
 /// sites: {locationId: {expired..., window..., shipFirst...}}}. "window" = 1 to 21 days left (too
 /// soon to ship), "shipFirst" = 22 to 28 (leaves the window within 7 days), "later" = 29 or more.
 ClassMethod Stock(asOf As %String = "") As %DynamicObject
 {
 	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
 	set window = ##class(HRCT.AsOf).ShipWindowDays(), shipFirst = window + ..#SHIPFIRSTDAYS
+	// a lot with more than the window left today but not on the next ship day must leave today
+	set shipDay = ..ShipDay(today), lastCall = window + (shipDay - today)
+	set shipToday = {"lots":0, "units":0, "value":0}
 	do ..Products(.info, .cost)
 	set sensitive = ","_..#SENSITIVE_","
 	set bands = {}, sites = {}
@@ -906,6 +941,10 @@ ClassMethod Stock(asOf As %String = "") As %DynamicObject
 		if (band = "expired") || (band = "shipFirst") {
 			set lot = {"uid":(rs.%Get("uid")), "productId":(p), "name":($listget($get(info(p)), 1)), "category":(category),
 				"units":(q), "value":(..Money(v)), "expirationDate":(rs.%Get("expirationDate")), "daysLeft":(left), "site":(site)}
+			if band = "shipFirst" {
+				do lot.%Set("today", (left <= lastCall), "boolean")
+				if left <= lastCall set shipToday.lots = shipToday.lots + 1, shipToday.units = shipToday.units + q, shipToday.value = shipToday.value + v
+			}
 			do lists(band_"Lots").%Push(lot)
 		}
 	}
@@ -918,13 +957,14 @@ ClassMethod Stock(asOf As %String = "") As %DynamicObject
 			set sn = siteNode.%Get(b), sn.value = ..Money(sn.value)
 		}
 	}
-	set sens.value = ..Money(sens.value)
+	set sens.value = ..Money(sens.value), shipToday.value = ..Money(shipToday.value)
 	set result = {
 		"asOf":(asOf), "shipWindowDays":(window), "shipFirstDays":(..#SHIPFIRSTDAYS),
 		"totalLots":(lots), "totalUnits":(units), "totalValue":(..Money(value)),
 		"bands":(bands),
 		"windowPct":(..Pct(bands.window.units, units)), "expiredPct":(..Pct(bands.expired.units, units)),
 		"expiredLots":(lists("expiredLots")), "shipFirstLots":(lists("shipFirstLots")),
+		"shipToday":(shipToday), "shipDay":($zdate(shipDay, 3)), "shipDayName":(..DayName(shipDay)),
 		"sensitive":(sens), "sites":(sites)
 	}
 	quit result
