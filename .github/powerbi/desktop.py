@@ -215,6 +215,26 @@ class Desktop:
         picture(os.path.join(self.out, "no-tab.png"))
         raise SystemExit(f"the page tab {title} is not there")
 
+    def offers(self):
+        """opens the selector of a drill-through page (its only one) and returns the items it offers"""
+        self.settle(1)
+        self.visible(self.view.locator(".displayArea .slicer-dropdown-menu"))[0].click()
+        time.sleep(2)
+        return self.visible(self.view.locator(".slicer-dropdown-popup .slicerItemContainer"))
+
+    def choose(self, not_this):
+        """picks another item than the given one in the selector; returns its name, or None when there is no other"""
+        for item in self.offers():
+            name = item.inner_text().strip()
+            if name and name not in (not_this, "Select all"):
+                item.click()
+                break
+        else:
+            name = None
+        self.view.keyboard.press("Escape")
+        self.settle()
+        return name
+
     def settle(self, wait=3.5):
         """waits until no visual is busy"""
         time.sleep(wait)
@@ -304,7 +324,11 @@ class Desktop:
             if h:
                 break
         box = Application(backend="win32").connect(handle=h[0]).window(handle=h[0])
-        kinds = next(c for c in box.descendants() if c.friendly_class_name() == "ComboBox" and any("*.pbix" in t for t in c.item_texts()))
+        for _ in range(20):             # the dialog fills its lists a moment after it has appeared
+            kinds = next((c for c in box.descendants() if c.friendly_class_name() == "ComboBox" and any("*.pbix" in t for t in c.item_texts())), None)
+            if kinds:
+                break
+            time.sleep(1)
         kinds.select(next(i for i, t in enumerate(kinds.item_texts()) if "*.pbix" in t))
         time.sleep(1)
         next(c for c in box.descendants() if c.class_name() == "Edit").set_edit_text(path)

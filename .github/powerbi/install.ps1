@@ -1,5 +1,7 @@
 # Installs Power BI Desktop on a Windows machine of GitHub Actions: Microsoft's own installer from download.microsoft.com,
 # run only when its signature is valid and Microsoft's. ACCEPT_EULA=1 accepts the Power BI Desktop licence terms.
+# it opens a debugging port of Power BI by policy: for throw-away machines only
+if (-not $env:GITHUB_ACTIONS) { throw 'install.ps1 prepares a machine of GitHub Actions; on your own computer install Power BI Desktop from Microsoft.' }
 $ErrorActionPreference = 'Stop'
 $url = 'https://download.microsoft.com/download/8/8/0/880BCA75-79DD-466A-927D-1ABF1F5454B0/PBIDesktopSetup_x64.exe'
 $setup = Join-Path $env:RUNNER_TEMP 'PBIDesktopSetup_x64.exe'

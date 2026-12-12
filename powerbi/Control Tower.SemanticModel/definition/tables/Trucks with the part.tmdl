@@ -7,7 +7,7 @@ table 'Trucks with the part'
 		formatString: #,0
 		lineageTag: aad9ff95-ecde-5677-8864-8c7bc767e379
 
-	measure 'Truck colour' = IF ( SELECTEDVALUE ( 'Trucks with the part'[In time] ) = "Overdue", "#B3261E", "#18202C" )
+	measure 'Truck colour' = IF ( SELECTEDVALUE ( 'Trucks with the part'[Promise] ) = "Overdue", "#B3261E", "#18202C" )
 		isHidden
 		lineageTag: 08a47422-1e9a-5f48-b0d9-91c8e55672cc
 
@@ -91,12 +91,12 @@ table 'Trucks with the part'
 
 		annotation SummarizationSetBy = User
 
-	/// Promised for the ship day or earlier.
-	column 'In time'
+	/// Overdue: the promised date has passed. By the ship day, or later: what the supplier promised.
+	column Promise
 		dataType: string
-		lineageTag: 8beeac3d-0cca-51ac-bfa8-986429010d78
+		lineageTag: 0e2855dd-9dac-5c8b-b216-a0b538a686be
 		summarizeBy: none
-		sourceColumn: In time
+		sourceColumn: Promise
 
 		annotation SummarizationSetBy = User
 
@@ -128,10 +128,10 @@ table 'Trucks with the part'
 				                #"Carrier's ETA" = ToDate(s[eta]),
 				                #"Days overdue" = s[daysOverdue],
 				                #"Km away" = s[km],
-				                #"In time" = if s[overdue] then "Overdue" else if s[byShipDay] then "Yes" else "Too late",
+				                Promise = if s[overdue] then "Overdue" else if s[byShipDay] then "By " & #"Packing answer"[shipDayName] else "Later",
 				                #"Order of the list" = i + 1
 				            ]))),
-				    Result = Table.FromRecords(Rows, type table [#"Product ID" = text, #"Supplier ID" = text, Truck = text, Units = Int64.Type, Promised = date, #"Carrier's ETA" = date, #"Days overdue" = Int64.Type, #"Km away" = Int64.Type, #"In time" = text, #"Order of the list" = Int64.Type])
+				    Result = Table.FromRecords(Rows, type table [#"Product ID" = text, #"Supplier ID" = text, Truck = text, Units = Int64.Type, Promised = date, #"Carrier's ETA" = date, #"Days overdue" = Int64.Type, #"Km away" = Int64.Type, Promise = text, #"Order of the list" = Int64.Type])
 				in
 				    Result
 

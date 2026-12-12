@@ -23,11 +23,11 @@
                       "Entity": "Trucks with the part"
                     }
                   },
-                  "Property": "In time"
+                  "Property": "Promise"
                 }
               },
-              "queryRef": "Trucks with the part.In time",
-              "nativeQueryRef": "In time"
+              "queryRef": "Trucks with the part.Promise",
+              "nativeQueryRef": "Promise"
             },
             {
               "field": {
@@ -218,7 +218,7 @@
                 }
               }
             ],
-            "metadata": "Trucks with the part.In time"
+            "metadata": "Trucks with the part.Promise"
           }
         },
         {

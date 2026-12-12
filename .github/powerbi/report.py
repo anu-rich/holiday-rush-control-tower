@@ -107,6 +107,7 @@ def expected(api):
     latest = max(s, key=lambda x: x["late"] / x["delivered"])
     facts = {"headlines": want["headlines"][0], "still to ship": f"USD {sum(o['value'] for o in waiting):,.2f} still to ship, in {len(stores)} stores", "latest bar": latest["late"] / latest["delivered"], "store": max(stores.items(), key=lambda x: x[1], default=None),
              "latest": [latest["name"], f"{100 * (1 - latest['late'] / latest['delivered']):.1f}%"]}
+    facts["decisions"] = {x["supplier"]["name"]: x["decision"]["headline"] if x["decision"]["call"] else x["supplier"]["name"] + ": no call needed" for x in sheets}
     if sheet:
         facts.update({"supplier": first["supplierName"], "decision": sheet["decision"]["headline"], "step": sheet["decision"]["steps"][0],
                       "kept": f"{100 * (1 - sheet['supplier']['latePromised'] / sheet['supplier']['delivered']):.1f}%"})
@@ -145,5 +146,8 @@ def story(d, facts):
     d.canvas_picture("2-suppliers")
     d.drill(d.bar("How late is each supplier?", facts["latest bar"]), "Supplier")
     see("drill through to " + facts["latest"][0], facts["latest"][0], facts["latest"][1])
+    d.press_button("Show all suppliers")             # after a drill-through the selector offers only the one item until this button is pressed
+    other = d.choose(facts["latest"][0])
+    see("the selector after 'Show all suppliers'", facts["decisions"].get(other, f"another supplier than {facts['latest'][0]}"))
     d.page("Today")
     return problems

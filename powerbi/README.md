@@ -29,7 +29,7 @@ parameters*, set `SCO address` to `http://localhost:52773`, `SCO user` to `super
 | **Supplier** | What do I say, in which order, and who can deliver instead? | choose a supplier at the top right |
 
 While editing, Power BI follows a button with Ctrl + click. *Supplier* is a drill-through page: a right click on a supplier in any
-chart or table, then *Drill through*, opens it too.
+chart or table, then *Drill through*, opens it too. There, *Show all suppliers* gives you the whole list back, to choose another one.
 
 | How late is each supplier? | The call sheet of one supplier |
 |:---:|:---:|
