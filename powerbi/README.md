@@ -1,7 +1,8 @@
 # Power BI report
 
-An interactive Power BI report on the data of InterSystems Supply Chain Orchestrator (SCO): choose a supplier, see its late
-deliveries and the store orders that wait for its truck, and decide whom to call.
+An interactive Power BI report on the data of InterSystems Supply Chain Orchestrator (SCO): see which store orders cannot
+be packed and which trucks can bring the missing part; choose a supplier, see how often it was late, its overdue truck and the store
+orders that wait for it, and decide whom to call.
 
 ![Today: 23 of 140 store orders cannot be packed, the trucks that bring the missing part, and the list for today with its SCO issues](docs/1-today.png)
 
