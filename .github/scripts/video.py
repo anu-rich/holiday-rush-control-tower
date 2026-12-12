@@ -118,7 +118,7 @@ def record(out):
         film.caption('Sam, the warehouse manager, sees it in the first sentence, with the truck that has not come and who can deliver instead.', 9)
         film.caption('Five figures for Friday, Dec 11: suppliers, expiring stock, the orders due, revenue against plan, damp air.', 8)
         film.show(page.locator('#h-today'), '"Today" starts with what stops today\'s baskets. Every line is an issue in Supply Chain Orchestrator.', 7)
-        blocked = page.locator('li.line', has_text='store orders wait for')
+        blocked = page.locator('li.line').first
         film.show(blocked, 'Line 1: the truck with 440 candy canes was promised for Dec 9 and is 55 km away. North Pole Confections could send 50 in two days.', 10, 'center')
 
         # 2. The supplier call in Streamlit
