@@ -1,7 +1,7 @@
 # Holiday Rush Control Tower
 
 23 of the 140 store orders due to ship by Monday cannot be packed, because 50 packs of candy canes are missing.
-The truck with 440 of them is overdue and 55 km away. If it arrives, all 23 ship by Monday; by Thursday, unless more arrives, the next part runs short: 6 orders wait for 15 packs of gingerbread cookies. Control Tower tells Sam both, and whom to call first.
+A truck with 440 packs is overdue and 55 km away. If it arrives, all 23 ship by Monday; by Thursday, unless more arrives, the next part runs short: 6 orders wait for 15 packs of gingerbread cookies. Control Tower tells Sam both, and whom to call first.
 
 **[Online demo](https://holiday-rush.developer.iris-cloud.app/)** (no login) ·
 [Video](https://youtu.be/bODyhFvyi04) (2:31) ·

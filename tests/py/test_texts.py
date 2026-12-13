@@ -24,7 +24,7 @@ class SameTextTest(unittest.TestCase):
 
     def test_the_opening_sentence(self):
         """The README and the cover picture tell the same story under the first sentence."""
-        cover = html.unescape(re.search(r'<p>(The truck .*?)</p>', read('.github', 'scripts', 'screenshots.py')).group(1))
+        cover = html.unescape(re.search(r'<p>(A truck .*?)</p>', read('.github', 'scripts', 'screenshots.py')).group(1))
         self.assertIn('\n' + cover + '\n', read('README.md'))
 
     def test_the_figures_of_the_opening(self):
@@ -37,8 +37,9 @@ class SameTextTest(unittest.TestCase):
         self.assertEqual((days[0]['stillBlocked'], truck['overdue'], name), (0, True, 'Gingerbread Cookies (10 ct)'))
         opening = ' '.join(read('README.md').split('\n')[2:4])
         for text in ('%d of the %d store orders due to ship by Monday cannot be packed' % (packing['blocked'], packing['due']),
-                     '%d packs of candy canes are missing' % part['missing'], 'The truck with %d of them is overdue' % truck['units'],
-                     '%d km away' % round(truck['km']), 'all %d ship by Monday' % len(days[0]['ships']),
+                     '%d packs of candy canes are missing' % part['missing'],
+                     'A truck with %d packs is overdue and %d km away' % (truck['units'], round(truck['km'])),
+                     'all %d ship by Monday' % len(days[0]['ships']),
                      'by %s, unless more arrives, the next part runs short' % datetime.date.fromisoformat(short['shipDay']).strftime('%A'),
                      '%d orders wait for %d packs of gingerbread cookies' % (short['stillBlocked'], units)):
             self.assertIn(text, opening)
