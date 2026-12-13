@@ -64,6 +64,30 @@ p { font-size: 20px; line-height: 1.45; color: #5d6676; margin: 0; }
 </body></html>'''
 
 
+def what_if(page, out, name):
+    """For checking: the what-if under the first sentence as it opens (the truck it names), with no, one, some
+    and all packs, the list of orders, and the last of the five ship days. The sentences go to the log."""
+    box = page.locator('#headline-box')
+
+    def picture(state):
+        page.wait_for_timeout(1200)
+        box.screenshot(path=os.path.join(out, 'whatif-%s-%s.png' % (name, state)))
+        print('what-if %s %s: %s | %s' % (name, state, page.inner_text('#whatif-answer'), page.inner_text('#whatif-next')))
+    picture('opens')
+    page.get_by_role('button', name='Fri 18').click()
+    page.locator('#whatif-summary').click()
+    picture('opens-friday-list')
+    page.locator('#whatif-summary').click()
+    page.get_by_role('button', name='Mon 14').click()
+    for packs in ('0', '1', '20', '50'):
+        page.fill('#packs', packs)
+        picture(packs)
+    page.fill('#packs', '20')
+    page.wait_for_timeout(1200)
+    page.locator('#whatif-summary').click()
+    picture('20-list')
+
+
 def headline():
     request = urllib.request.Request(BASE + '/hrct/api/v1/today')
     token = base64.b64encode(f'{USER}:{PASSWORD}'.encode()).decode()
@@ -101,6 +125,7 @@ def main(out):
         print('saved', os.path.join(out, 'control-tower.png'))
         shot(page, out, 'control-tower-full.png')
         cover(browser, out, os.path.join(out, 'control-tower.png'))
+        what_if(page, out, 'wide')
         page.goto(BASE + '/hrct/ui/how.html', wait_until='networkidle')
         shot(page, out, 'how.png')
         page.goto(DASHBOARD, wait_until='networkidle')
@@ -125,6 +150,12 @@ def main(out):
         page.goto(BASE + '/hrct/ui/', wait_until='networkidle')
         page.wait_for_timeout(4000)
         shot(page, out, 'control-tower-phone.png')
+        what_if(page, out, 'phone')
+        dark = browser.new_context(viewport={'width': 1024, 'height': 768}, http_credentials=credentials, color_scheme='dark')
+        page = dark.new_page()
+        page.goto(BASE + '/hrct/ui/', wait_until='networkidle')
+        page.wait_for_timeout(4000)
+        shot(page, out, 'control-tower-dark.png', full=False)
         browser.close()
 
 

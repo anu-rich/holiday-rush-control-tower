@@ -26,6 +26,28 @@
     <section class="headline" id="headline-box" aria-labelledby="headline" hidden>
       <h2 id="headline"></h2>
       <p id="headline-detail"></p>
+      <form class="whatif" id="whatif" hidden>
+        <div>
+          <p class="whatif-question" id="whatif-question"></p>
+          <div class="whatif-options" id="whatif-options" role="group" aria-labelledby="whatif-question"></div>
+          <p class="whatif-answer" id="whatif-answer" aria-live="polite"></p>
+          <p class="whatif-next" id="whatif-next"></p>
+          <details class="whatif-orders" id="whatif-orders">
+            <summary id="whatif-summary"></summary>
+            <table>
+              <thead><tr><th scope="col"></th><th scope="col">Store</th><th scope="col">Order</th><th scope="col">Due to ship</th><th scope="col" class="num">Needs</th><th scope="col" class="num">USD</th></tr></thead>
+              <tbody id="whatif-rows"></tbody>
+            </table>
+          </details>
+        </div>
+        <table class="whatif-days">
+          <thead><tr id="whatif-days"><th scope="col">Orders waiting by</th></tr></thead>
+          <tbody>
+            <tr id="whatif-without"><th scope="row">if nothing arrives</th></tr>
+            <tr id="whatif-with"><th scope="row">if <input id="packs" type="number" min="0" max="999999" step="1" inputmode="numeric" aria-labelledby="whatif-question"> arrive</th></tr>
+          </tbody>
+        </table>
+      </form>
     </section>
 
     <section aria-labelledby="h-tiles">

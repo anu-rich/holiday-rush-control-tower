@@ -86,6 +86,14 @@
         confirmed price per unit times the missing units. The last day to order is the ship day minus the lead time: for Monday
         and 2 days, Saturday. When nobody can deliver by the ship day, the page says so and names the supplier with the shortest
         lead time within 7 days, with the day it would arrive.</dd>
+      <dt>What if more arrive</dt><dd>the field under the first sentence adds units of the missing part to the stock of the next ship
+        day and packs the orders again by the rules above; it has no rule of its own. The five columns are the next five ship days:
+        a later one has all the orders due by then and the lots in the building today that can still ship then; nothing leaves and
+        nothing else arrives in between. The units of a truck count from the first ship day on which it can be here. The list has
+        the orders that ship, in the order they are packed. An order that gets its parts now can take the last ones that an order
+        behind it was going to use: that one is listed too, as an order that would wait instead.
+        <code>GET /hrct/api/v1/what-if?packs=20</code>, or <code>?shipment=</code> with the id of a shipment, returns the whole
+        answer.</dd>
       <dt>In SCO</dt><dd>the issue KPI <code>HRCTPartsBlocking</code> raises one issue per part that store orders wait for.
         <code>GET /hrct/api/v1/packing</code> returns the whole answer, with the orders that wait.</dd>
     </dl>

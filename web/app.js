@@ -194,6 +194,89 @@ function renderLine(line) {
   return item;
 }
 
+// The detail under the first sentence; "call them first" opens the supplier call.
+function renderDetail(text, line) {
+  const box = document.getElementById('headline-detail');
+  const call = 'call them first';
+  const at = text.indexOf(call);
+  box.textContent = text;
+  if (at < 0 || !supplierCall || !line || !line.callSupplier) return;
+  box.textContent = text.slice(0, at);
+  box.append(el('a', { href: supplierCall + '/?supplier=' + encodeURIComponent(line.callSupplier), text: call }), text.slice(at + call.length));
+}
+
+// What if more of the missing part arrives: the options of the first sentence or any number, for five ship days.
+// The server packs the orders again for every answer; the page only shows what it says.
+const whatIf = { options: [], day: 0, asked: 0, timer: 0 };
+
+function askWhatIf(query) {
+  const asked = ++whatIf.asked;
+  return api('what-if?' + query).then((answer) => {
+    if (asked === whatIf.asked) { whatIf.answer = answer; renderWhatIf(); }
+  }).catch(showError);
+}
+
+function cells(row, days, cell) {
+  while (row.children.length > 1) row.lastElementChild.remove();
+  days.forEach((day, i) => row.append(cell(day, i)));
+}
+
+function renderWhatIf() {
+  const answer = whatIf.answer;
+  const chosen = answer.days[whatIf.day];
+  const text = (id, value) => { document.getElementById(id).textContent = value; };
+  text('whatif-question', 'What if more ' + answer.name + ' arrive by ' + answer.days[0].shipDayName + '?');
+  text('whatif-answer', chosen.sentence);
+  text('whatif-next', whatIf.day === 0 ? answer.next : '');
+  document.querySelectorAll('#whatif-options button').forEach((button, i) => {
+    const option = whatIf.options[i];
+    const on = answer.shipment ? option.shipment === answer.shipment.uid : !option.shipment && option.units === answer.packs;
+    button.setAttribute('aria-pressed', String(on));
+  });
+  const packs = document.getElementById('packs');
+  if (Number(packs.value) !== answer.packs || packs.value === '') packs.value = answer.packs;
+  cells(document.getElementById('whatif-days'), answer.days, (day, i) => {
+    const button = el('button', { type: 'button', 'aria-pressed': String(i === whatIf.day), title: 'The orders due by ' + day.shipDayName + ', ' + day.shipDay,
+      text: day.shipDayName.slice(0, 3) + ' ' + Number(day.shipDay.slice(8)) });
+    button.addEventListener('click', () => { whatIf.day = i; renderWhatIf(); });
+    return el('th', { scope: 'col' }, [button]);
+  });
+  cells(document.getElementById('whatif-without'), answer.days, (day, i) => el('td', { class: i === whatIf.day ? 'on' : '', text: fmt.format(day.blocked) }));
+  cells(document.getElementById('whatif-with'), answer.days, (day, i) =>
+    el('td', { class: (day.stillBlocked ? 'wait' : 'clear') + (i === whatIf.day ? ' on' : ''), text: fmt.format(day.stillBlocked) }));
+  const rows = document.getElementById('whatif-rows');
+  rows.textContent = '';
+  const add = (orders, name) => orders.forEach((o, i) => rows.append(el('tr', { class: name }, [
+    el('td', { text: name ? 'waits' : String(i + 1) }), el('td', { text: o.customer || o.customerId }), el('td', { text: o.orderId.slice(0, 8), title: o.orderId }),
+    el('td', { text: new Date(o.committedShipDate + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) }),
+    el('td', { class: 'num', text: fmt.format(o.units) }), el('td', { class: 'num', text: usd.format(o.value) })])));
+  add(chosen.ships, '');
+  add(chosen.displaced, 'instead');
+  text('whatif-summary', (chosen.ships.length === 1 ? 'The order that ships' : 'The ' + fmt.format(chosen.ships.length) + ' orders that ship, in the order they are packed')
+    + (chosen.displaced.length ? ', and ' + fmt.format(chosen.displaced.length) + ' that would wait instead' : ''));
+  document.getElementById('whatif-orders').hidden = !chosen.ships.length;
+}
+
+function setUpWhatIf(packing) {
+  const form = document.getElementById('whatif');
+  whatIf.ready = true;
+  whatIf.options = packing.options || [];
+  const box = document.getElementById('whatif-options');
+  whatIf.options.forEach((option) => {
+    const button = el('button', { type: 'button', 'aria-pressed': 'false', title: option.shipment ? 'Shipment ' + option.short : 'The last resort',
+      text: (option.shipment ? 'Truck from ' : '') + option.supplierName + ': ' + fmt.format(option.units) });
+    button.addEventListener('click', () => askWhatIf(option.shipment ? 'shipment=' + encodeURIComponent(option.shipment) : 'packs=' + option.units));
+    box.append(button);
+  });
+  const packs = document.getElementById('packs');
+  const typed = () => askWhatIf('packs=' + Math.min(999999, Math.max(0, Math.floor(Number(packs.value) || 0))));
+  packs.addEventListener('input', () => { clearTimeout(whatIf.timer); whatIf.timer = setTimeout(typed, 200); });
+  form.addEventListener('submit', (e) => { e.preventDefault(); typed(); });
+  // it opens on the truck that the first sentence names
+  const first = whatIf.options.find((option) => option.shipment);
+  askWhatIf(first ? 'shipment=' + encodeURIComponent(first.shipment) : 'packs=0').then(() => { form.hidden = !whatIf.answer; });
+}
+
 function loadToday() {
   return api('today').then((today) => {
     supplierCall = (today.links && today.links.supplierCall) || '';
@@ -207,9 +290,10 @@ function loadToday() {
     const box = document.getElementById('headline-box');
     if (today.headline) {
       document.getElementById('headline').textContent = today.headline;
-      document.getElementById('headline-detail').textContent = today.headlineDetail || '';
+      renderDetail(today.headlineDetail || '', today.lines.concat(today.handled).find((line) => line.kind === 'blocked'));
       box.className = 'headline ' + (today.packing && today.packing.blocked ? 'act' : 'ok');
       box.hidden = false;
+      if (!whatIf.ready && today.packing && today.packing.blocked) setUpWhatIf(today.packing);
     }
     const list = document.getElementById('lines');
     list.textContent = '';

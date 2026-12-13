@@ -28,6 +28,41 @@ h2 { margin: 0; font-size: 1.15rem; }
 .headline h2 { font-size: 1.55rem; line-height: 1.25; letter-spacing: -0.01em; }
 .headline p { margin: 0.35rem 0 0; font-size: 1rem; color: var(--muted); }
 @media (max-width: 40rem) { .headline h2 { font-size: 1.25rem; } }
+.headline a { font-weight: 600; }
+
+/* what if the missing part arrives: the options, the answer, and five ship days beside it */
+.whatif { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.6rem 2rem; align-items: start; margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
+.whatif[hidden] { display: none; }
+.headline .whatif-question { margin: 0; font-size: 0.9rem; }
+.whatif button { font-size: 0.85rem; padding: 0.15rem 0.6rem; background: transparent; color: var(--accent); border-color: var(--line); }
+.whatif-options { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.35rem; }
+.whatif-options button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.headline .whatif-answer { margin-top: 0.6rem; font-size: 1.1rem; font-weight: 600; color: var(--fg); }
+.headline .whatif-next { margin-top: 0.1rem; font-size: 0.92rem; }
+.whatif-orders { margin-top: 0.35rem; font-size: 0.88rem; }
+.whatif-orders summary { cursor: pointer; color: var(--muted); }
+.whatif table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.whatif th, .whatif td { padding: 0.2rem 0.6rem; text-align: left; font-weight: 400; }
+.whatif-orders th, .whatif-orders td { padding: 0.12rem 1rem 0.12rem 0; border-bottom: 1px solid var(--line); }
+.whatif-orders th { color: var(--muted); }
+.whatif-orders .num { text-align: right; }
+.whatif-orders .instead { color: var(--act); }
+.whatif-days { font-size: 0.92rem; }
+.whatif-days th { color: var(--muted); white-space: nowrap; }
+.whatif-days td, .whatif-days thead th + th { text-align: center; min-width: 3.4rem; }
+.whatif-days td { font-size: 1.05rem; }
+.whatif-days .wait { font-weight: 700; color: var(--act); }
+.whatif-days .clear { font-weight: 700; color: var(--ok); }
+.whatif-days .on { background: var(--bg); }
+.whatif-days button { border: 0; padding: 0.1rem 0.2rem; color: var(--muted); }
+.whatif-days button[aria-pressed=true] { color: var(--fg); font-weight: 600; }
+.whatif-days input { width: 5rem; font: inherit; padding: 0.15rem 0.3rem; border: 1px solid var(--muted); border-radius: 6px; background: var(--bg); color: var(--fg); }
+@media (max-width: 64rem) { .whatif { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 40rem) {
+  .whatif th, .whatif td { padding: 0.2rem 0.25rem; }
+  .whatif-days td, .whatif-days thead th + th { min-width: 0; }
+  .whatif-days { width: 100%; font-size: 0.85rem; }
+}
 
 .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.75rem; margin: 1rem 0 1.5rem; }
 @media (max-width: 80rem) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
