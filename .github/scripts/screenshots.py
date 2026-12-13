@@ -149,6 +149,10 @@ def main(out):
         page.get_by_text('Whom to call').first.wait_for(timeout=120000)
         page.wait_for_timeout(3000)
         shot(page, out, 'streamlit-supplier-call.png')
+        page.goto(STREAMLIT + '/?supplier=SUP-0001', wait_until='networkidle')  # the second call
+        page.get_by_text('Whom to call').first.wait_for(timeout=120000)
+        page.wait_for_timeout(3000)
+        shot(page, out, 'streamlit-second-call.png')
         page.goto(STREAMLIT + '/dashboards', wait_until='networkidle')
         page.get_by_text('Humidity in the next 72 hours').first.wait_for(timeout=120000)
         page.wait_for_timeout(4000)
