@@ -196,7 +196,7 @@ def probe(path):
 def frames(video, seconds, folder):
     """Stills of the encoded video at fixed points, to check the captions without playing it."""
     os.makedirs(folder, exist_ok=True)
-    for share in (0.02, 0.15, 0.30, 0.45, 0.60, 0.75, 0.90):
+    for share in (0.02, 0.07, 0.14, 0.19, 0.24, 0.30, 0.39, 0.47, 0.54, 0.64, 0.75, 0.90):
         at = seconds * share
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', '%.1f' % at, '-i', video, '-frames:v', '1',
                         os.path.join(folder, 'frame-%05.1fs.png' % at)], check=True)
