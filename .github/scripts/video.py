@@ -130,7 +130,7 @@ def record(out):
         film.caption('23 of the 140 store orders due to ship by Monday cannot be packed: 50 packs of candy canes are missing.', 8)
         film.caption('Sam, the warehouse manager, sees it in the first sentence, with the trucks that can still bring the missing packs and, as the last resort, another supplier.', 8)
         film.caption('What if the overdue truck arrives? All 23 orders ship by Monday. By Thursday the next part runs short: 6 orders wait for gingerbread cookies.', 9)
-        film.caption('A second overdue truck brings them, 3 km away. Two calls, and on all five days no order waits.', 8)
+        film.caption('A second overdue truck brings them, 3 km away. If both trucks arrive, no order waits on any of the five ship days.', 9)
         packs = page.locator('#packs')
         packs.click()
         packs.press('Control+A')
@@ -184,7 +184,7 @@ def record(out):
         box.locator('[data-baseweb="select"]').first.click()
         page.get_by_role('option', name='UPS', exact=True).click()
         film.wait(8)
-        film.caption('Two calls about two trucks save the week. Golden Oven Bakery and Prairie Crunch Snacks are next, about the orders due in the next 7 days.', 9)
+        film.caption('Two calls about two trucks can save the week. Golden Oven Bakery and Prairie Crunch Snacks are next, about the orders due in the next 7 days.', 9)
         film.caption('Recorded automatically from the running application; captions instead of a voice.', 6)
         film.caption('', 1)
         video = page.video.path()
@@ -213,7 +213,7 @@ def probe(path):
 def frames(video, seconds, folder):
     """Stills of the encoded video at fixed points, to check the captions without playing it."""
     os.makedirs(folder, exist_ok=True)
-    for share in (0.02, 0.07, 0.14, 0.19, 0.24, 0.30, 0.39, 0.47, 0.54, 0.64, 0.75, 0.90):
+    for share in (0.02, 0.07, 0.14, 0.19, 0.24, 0.30, 0.39, 0.47, 0.54, 0.64, 0.68, 0.74, 0.79, 0.90):
         at = seconds * share
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', '%.1f' % at, '-i', video, '-frames:v', '1',
                         os.path.join(folder, 'frame-%05.1fs.png' % at)], check=True)

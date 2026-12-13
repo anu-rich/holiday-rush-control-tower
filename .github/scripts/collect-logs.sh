@@ -10,7 +10,7 @@ docker compose exec -T sco cat /tmp/hrct-after-start.log > "$out/after-start.log
 docker compose exec -T sco sh -c 'tail -n 300 /usr/irissys/mgr/messages.log' > "$out/messages.log" 2>&1
 docker image ls > "$out/images.txt" 2>&1
 user="${IRIS_USER:-superuser}"; password="${IRIS_PASSWORD:-SYS}"; base="${BASE_URL:-http://localhost:52773}"
-for path in hrct/api/v1/health hrct/api/v1/today hrct/api/v1/tiles hrct/api/v1/kpis hrct/api/v1/weather hrct/api/v1/dataset hrct/api/v1/packing hrct/api/v1/suppliers/SUP-0002 hrct/api/v1/suppliers/SUP-0003 "api/SC/scdata/v1/issues?pageSize=1000" "api/SC/scdata/v1/productioncapacities?pageSize=1000"; do
+for path in hrct/api/v1/health hrct/api/v1/today hrct/api/v1/tiles hrct/api/v1/kpis hrct/api/v1/weather hrct/api/v1/dataset hrct/api/v1/packing "hrct/api/v1/what-if?packs=440" hrct/api/v1/suppliers/SUP-0001 hrct/api/v1/suppliers/SUP-0002 hrct/api/v1/suppliers/SUP-0003 "api/SC/scdata/v1/issues?pageSize=1000" "api/SC/scdata/v1/productioncapacities?pageSize=1000"; do
   name=$(echo "$path" | tr '/?=&' '____')
   curl -s -m 120 -u "$user:$password" "$base/$path" > "$out/api-$name.json" 2>&1
 done
