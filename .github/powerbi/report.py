@@ -153,7 +153,9 @@ def story(d, facts):
     other = d.choose(facts["latest"][0])
     see("the selector after 'Show all suppliers'", facts["decisions"].get(other, f"another supplier than {facts['latest'][0]}"))
     if "second" in facts:
-        d.choose(this=facts["second"][0])
+        if other != facts["second"][0]:
+            d.choose(this=other)                     # the selector takes several suppliers: the same one again leaves it out
+            d.choose(this=facts["second"][0])
         see("the call sheet of the second call", *facts["second"][1:])
         d.canvas_picture("3-supplier-second-call")
     d.page("Today")
