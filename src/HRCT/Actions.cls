@@ -510,24 +510,29 @@ ClassMethod BlockedLine(part As %DynamicObject, packing As %DynamicObject) As %D
 	quit line
 }
 
-/// Group 5: stock. What must leave today comes first, then the rest of the week, then what can no
-/// longer go to stores.
+/// Group 5: stock. What must leave today comes first, then the other ship-first lots with the last day
+/// of each ("X 810 by Monday; Y 190 by Tuesday"), then what can no longer go to stores.
 ClassMethod StockLine(site As %DynamicObject, stock As %DynamicObject) As %DynamicObject [ Private ]
 {
-	set (now, soon) = "", (nowLots, soonLots) = 0, iter = stock.shipFirstLots.%GetIterator()
+	set (now, soon, lastDay, dayName) = "", (nowLots, soonLots, days) = 0, iter = stock.shipFirstLots.%GetIterator()
 	while iter.%GetNext(.k, .lot) {
+		set what = lot.name_" "_..N(lot.units)
 		if lot.today {
-			set nowLots = nowLots + 1, now = now_$select(now = "":"", 1:", ")_lot.name_" "_..N(lot.units)
+			set nowLots = nowLots + 1, now = now_$select(now = "":"", 1:", ")_what
 		} else {
-			set soonLots = soonLots + 1, soon = soon_$select(soon = "":"", 1:", ")_lot.name_" "_..N(lot.units)
+			// the lots come in the order of their expiration dates: those with the same last day are together
+			set soonLots = soonLots + 1, soon = soon_$select(soon = "":"", lot.lastDay = lastDay:", ", 1:" by "_dayName_"; ")_what
+			if lot.lastDay '= lastDay set days = days + 1, lastDay = lot.lastDay, dayName = lot.lastDayName
 		}
 	}
+	// the last of these days stands in front of the list already; with more than one, each lot gets its own
+	if days > 1 set soon = soon_" by "_dayName
 	set text = ""
 	if nowLots {
 		set text = "Ship "_$select(nowLots = 1:"this lot", 1:"these "_nowLots_" lots")_" today; on "_stock.shipDayName_" no store takes "_$select(nowLots = 1:"it", 1:"them")_" (USD "_$fnumber(stock.shipToday.value, ",", 0)_" at purchase value): "_now_". "
 	}
 	if soonLots {
-		set text = text_"Ship "_soonLots_$select(nowLots:" more", 1:"")_" this week, before "_$select(soonLots = 1:"it leaves", 1:"they leave")_" the "_stock.shipWindowDays_"-day window: "_soon_". "
+		set text = text_"Ship "_soonLots_" "_$select(nowLots:"more", 1:..Plural(soonLots, "lot"))_" by "_dayName_", before "_$select(soonLots = 1:"it leaves", 1:"they leave")_" the "_stock.shipWindowDays_"-day window: "_soon_". "
 	}
 	if site.expiredLots {
 		set text = text_..N(site.expiredLots)_" "_..Plural(site.expiredLots, "lot")_" ("_..N(site.expiredUnits)_" units) have expired: pull them from the pick faces. "
@@ -539,7 +544,7 @@ ClassMethod StockLine(site As %DynamicObject, stock As %DynamicObject) As %Dynam
 	set text = text_"USD "_$fnumber(site.clearValue, ",", 0)_" of stock, at purchase value, can no longer go to stores."
 	set title = ""
 	if nowLots set title = "Ship "_nowLots_" "_..Plural(nowLots, "lot")_" today"
-	if soonLots set title = title_$select(title = "":"Ship "_soonLots_" "_..Plural(soonLots, "lot")_" first this week", 1:" and "_soonLots_" more this week")
+	if soonLots set title = title_$select(title = "":"Ship "_soonLots_" "_..Plural(soonLots, "lot"), 1:" and "_soonLots_" more")_" by "_dayName
 	if site.expiredLots set title = title_$select(title = "":"Pull ", 1:"; pull ")_..N(site.expiredLots)_" expired "_..Plural(site.expiredLots, "lot")
 	if title = "" set title = ..N(site.windowLots)_" "_..Plural(site.windowLots, "lot")_" can no longer go to stores"
 	set line = {

@@ -84,6 +84,39 @@ Method TestLastDayToOrder()
 	}
 }
 
+/// The ship-first lots that can wait have a last day each, not "this week": on Friday, Dec 11 the two last
+/// days are Monday and Tuesday.
+Method TestLastDaysInTheStockLine()
+{
+	set line = ..FirstLine("stock", "2026-12-11")
+	do $$$AssertEquals(line.title, "Ship 3 lots today and 2 more by Tuesday; pull 8 expired lots")
+	do $$$AssertTrue(line.text [ "93. Ship 2 more by Tuesday, before they leave the 21-day window: Mixed Holiday Nuts (16 oz) 810 by Monday; Honey Roasted Cashews (8 oz) 190 by Tuesday. 8 lots", line.text)
+	// Monday, Dec 14: twelve lots have their last days on Friday or on the weekend after it, so on Friday
+	set line = ..FirstLine("stock", "2026-12-14")
+	do $$$AssertEquals(line.title, "Ship 1 lot today and 13 more by Friday; pull 14 expired lots")
+	do $$$AssertTrue(line.text [ "Ship 13 more by Friday, before they leave the 21-day window: Honey Roasted Cashews (8 oz) 190 by Tuesday; Gingerbread House Kit 210, Mixed", line.text)
+	do $$$AssertTrue(line.text [ "Chocolate Covered Pretzels (8 oz) 1,650 by Friday. 14 lots", line.text)
+	// Wednesday, Dec 16: no lot has its last day today
+	set line = ..FirstLine("stock", "2026-12-16")
+	do $$$AssertEquals(line.title, "Ship 13 lots by Monday; pull 20 expired lots")
+	do $$$AssertEquals($piece(line.text, ": ", 1), "Ship 13 lots by Monday, before they leave the 21-day window")
+	do $$$AssertTrue(line.text [ "Chocolate Covered Pretzels (8 oz) 1,650 by Friday; Caramel Popcorn Tin 910 by Monday. 20 lots", line.text)
+	// Thursday, Jan 7: one last day for both lots
+	set line = ..FirstLine("stock", "2027-01-07")
+	do $$$AssertEquals(line.title, "Ship 3 lots today and 2 more by Friday; pull 67 expired lots")
+	do $$$AssertTrue(line.text [ "Ship 2 more by Friday, before they leave the 21-day window: Chocolate Covered Pretzels (8 oz) 810, Cranberry Granola Bars (6 ct) 1,010. 67 lots", line.text)
+}
+
+/// The first line of a kind on Sam's list for another day.
+ClassMethod FirstLine(kind As %String, asOf As %String) As %DynamicObject
+{
+	set iter = ##class(HRCT.Actions).Candidates(asOf).%GetIterator()
+	while iter.%GetNext(.k, .line) {
+		if line.kind = kind return line
+	}
+	quit {}
+}
+
 Method TestStatesOfTheActionCubes()
 {
 	do $$$AssertEquals(##class(HRCT.Actions).State("HRCTSuppliersToCall", "SUP-0006"), "None")

@@ -123,7 +123,9 @@
       <dt>Expired</dt><dd>0 days left or fewer: pull it from the pick faces.</dd>
       <dt>Too close to expiry to ship</dt><dd>1 to 21 days left: stores need three weeks of shelf life (the contest's rule for the
         next-lot API), so these lots can no longer ship to stores.</dd>
-      <dt>Ship first</dt><dd>22 to 28 days left: these lots leave the ship window within 7 days, so they go out first this week.</dd>
+      <dt>Ship first</dt><dd>22 to 28 days left: these lots leave the ship window within 7 days, so they go out first. A lot's last
+        day is the last working day on which it has more than 21 days left; the line names the day by which all of them must be
+        out, and the day of each lot.</dd>
       <dt>Ship today</dt><dd>the ship-first lots that will have 21 days or fewer left on the next ship day: on that day no store
         takes them, so today is their last day. The line's amount is their purchase value.</dd>
       <dt>Next lot to pick</dt><dd><code>GET /hrct/api/v1/items/{item}/next-lot</code> returns the in-stock lot that expires next among

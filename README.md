@@ -43,7 +43,7 @@ Control Tower shows Sam which orders, which trucks can still bring them, whom to
 | Problem (contest task) | What Sam gets | SCO features |
 |---|---|---|
 | Late suppliers (1) | the overdue truck that stops orders, whom to call, who can deliver instead; on-time rate against the promised and the requested date | Analytics cubes, Business KPIs, Issue Management |
-| Expiring stock (2) | which lots to ship first this week and which to pull; an API for the next lot to pick | inventory data, IRIS REST, Business KPI |
+| Expiring stock (2) | which lots to ship first, by which day, and which to pull; an API for the next lot to pick | inventory data, IRIS REST, Business KPI |
 | Damp air (3) | the damp hours of the weekend and the goods at risk; one issue per damp spell | Data Integration service, custom object, Business KPI, Issue Management |
 | One screen (4) | this page, and an IRIS BI dashboard that also runs in Streamlit | cubes, KPIs, dashboard |
 
@@ -142,7 +142,7 @@ of that weekend (see [the as-of date](docs/REFERENCE.md#the-as-of-date) for othe
    5. Call Prairie Crunch Snacks: 108 of 267 late (40.4 %), 17 orders due (USD 54,180).
    6. Damp air for 19 h, 17 of them in a row from Monday 01:00: move cookies, candy and snacks away from
       the dock doors.
-   7. Ship 3 lots today and 2 more this week; pull 8 expired lots. The three (USD 19,701) have their last
+   7. Ship 3 lots today and 2 more by Tuesday; pull 8 expired lots. The three (USD 19,701) have their last
       day today: on Monday no store takes them. USD 369,162 of stock can no longer go to stores: expired,
       or too close to expiry.
    8. Raise the demand plan for Fireside Snack Box: 63 units are booked for the next 28 days, the plan has 42.

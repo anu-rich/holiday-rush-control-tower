@@ -80,6 +80,16 @@ def order_by(as_of, backup):
     return '; order today.' if backup['orderBy'] == as_of else '; order by %s.' % day_name(backup['orderBy'])
 
 
+def check_last_days(test, as_of, line):
+    """The stock line against the oracle's walk through the week ahead: the last day of every ship-first lot,
+    and in the title the day by which all of them must be out."""
+    lots = oracle.ship_first(as_of)
+    test.assertEqual([(lot['name'], lot['units'], lot['lastDay']) for lot in line['facts']['shipFirstLots']],
+                     [(lot['name'], lot['units'], lot['lastDay']) for lot in lots], as_of)
+    waiting = [lot['lastDay'] for lot in lots if lot['lastDay'] != as_of]
+    test.assertIn(' by %s; pull ' % day_name(max(waiting)), line['title'], as_of)
+
+
 class ApplicationTest(unittest.TestCase):
 
     def test_health(self):
@@ -434,11 +444,13 @@ class TodayTest(unittest.TestCase):
         lots = oracle.ship_today(ASOF)
         self.assertEqual((lots['lots'], lots['units'], lots['value']), (3, 3457, 19700.5))
         line = next(line for line in self.today['lines'] if line['kind'] == 'stock')
-        self.assertEqual(line['title'], 'Ship 3 lots today and 2 more this week; pull 8 expired lots')
+        self.assertEqual(line['title'], 'Ship 3 lots today and 2 more by Tuesday; pull 8 expired lots')
         self.assertAlmostEqual(line['money'], lots['value'], places=2)
         self.assertTrue(line['text'].startswith('Ship these 3 lots today; on Monday no store takes them (USD 19,701 at purchase value): '
                                                 'Peppermint Bark (8 oz) 1,560, Roasted Cinnamon Almonds (8 oz) 1,804, Gingerbread Cookies (10 ct) 93. '
-                                                'Ship 2 more this week'), line['text'])
+                                                'Ship 2 more by Tuesday, before they leave the 21-day window: Mixed Holiday Nuts (16 oz) 810 by Monday; '
+                                                'Honey Roasted Cashews (8 oz) 190 by Tuesday. 8 lots'), line['text'])
+        check_last_days(self, ASOF, line)
         self.assertTrue(line['text'].endswith('USD 369,162 of stock, at purchase value, can no longer go to stores.'), line['text'])
 
     def test_golden_oven_truck(self):
@@ -728,6 +740,7 @@ class ZZChangeAsOfTest(unittest.TestCase):
         self.assertEqual([(l['kind'], l['objectId']) for l in lines if l['kind'] != 'humidity'], expected)
         for line in lines:
             self.assertIsNotNone(line['issue'], ('2026-12-20', line['title']))
+        check_last_days(self, '2026-12-20', next(line for line in lines if line['kind'] == 'stock'))
         humidity = [line for line in lines if line['kind'] == 'humidity']
         if humidity:
             # the recorded forecast moved with the as-of date: the damp spell is 9 days later
