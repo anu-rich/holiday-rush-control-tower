@@ -200,9 +200,10 @@ $select(+whole = 0:0, 1:+$normalize((part * 100) / whole, 2))
 /// promisedOnTimePct, items}], noBackup: [{productId, name, units}], blocking: [{uid, short,
 /// productId, name, units, promised, daysOverdue, km, miles, orders, missing, value, eta, earliest,
 /// shipDay, shipDayName, backup}], blockedOrders, carrying: [the same for its shipments with such a part
-/// that are not overdue and promised by the ship day], callLate, call}]}. A supplier gets a call (call) when it
-/// was late against the requested date on CALLSHARE of its deliveries or more and has orders due
-/// (callLate), or when it has such an overdue shipment.
+/// that are not overdue and promised by the ship day], nextShortage: <method>NextShortage</method> when the
+/// truck it names is this supplier's, else null, callLate, call}]}. A supplier gets a call (call) when it was
+/// late against the requested date on CALLSHARE of its deliveries or more and has orders due (callLate), when it
+/// has such an overdue shipment, or when its truck brings the part that runs short next (nextShortage).
 ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 {
 	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
@@ -267,10 +268,14 @@ ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 				set coming(supplier, $increment(coming(supplier))) = hold
 				continue
 			}
-			set held(supplier, $increment(held(supplier))) = hold
+			set held(supplier, $increment(held(supplier))) = hold, named(ship.uid, part.productId) = ""
 			if part.orders > $get(heldOrders(supplier)) set heldOrders(supplier) = part.orders
 		}
 	}
+	// the truck that brings the part which runs short once there is enough of today's missing part; not again when
+	// orders wait for that part today already and the truck is overdue: then it is among those above
+	set next = ..NextShortage(asOf), nextSupplier = ""
+	if $isobject(next) && $isobject(next.shipment) && '$data(named(next.shipment.uid, next.productId)) set nextSupplier = next.shipment.supplierId
 	set (tDelivered, tLate, tEarly, tOnTime, tLatePromised) = 0, id = ""
 	for {
 		set id = $order(names(id))
@@ -329,12 +334,15 @@ ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 		for {
 			set n = $order(coming(id, n), 1, hold)
 			quit:n=""
+			if (id = nextSupplier) && (hold.uid = next.shipment.uid) && (hold.productId = next.productId) continue
 			do carrying.%Push(hold)
 		}
 		set entry.blocking = blocking, entry.blockedOrders = +$get(heldOrders(id)), entry.carrying = carrying
+		do entry.%Set("nextShortage", "", "null")
+		if id = nextSupplier set entry.nextShortage = next
 		set callLate = ((share(id) >= ..#CALLSHARE) && (dueOrders > 0))
 		do entry.%Set("callLate", callLate, "boolean")
-		do entry.%Set("call", (callLate || (blocking.%Size() > 0)), "boolean")
+		do entry.%Set("call", (callLate || (blocking.%Size() > 0) || (id = nextSupplier)), "boolean")
 		do result.suppliers.%Push(entry)
 		set tDelivered = tDelivered + delivered, tLate = tLate + late, tEarly = tEarly + early, tOnTime = tOnTime + onTime
 		set tLatePromised = tLatePromised + promisedLate
@@ -899,11 +907,11 @@ ClassMethod Shipments(ByRef parts, today As %Integer, shipDay As %Integer, Outpu
 /// served; "displaced" those that can be packed without the units and wait with them, because an older
 /// order gets its parts now and takes the last units of some part. "stillMissing" are the parts that
 /// stop the orders that wait with the units, the one that stops the most money first.</p>
-/// <p>"nextShortage": when all orders of the first day can ship with the units, the first later ship day on
-/// which orders wait, how many, and the part that stops them. When that is another part, "shipment" is the
-/// truck to ask about, picked as <method>Packing</method> orders them: the first one with the part that is
-/// overdue or promised by that day and can be here by then. "stillBlockedWithNext" are the orders that still
-/// wait when it arrives too; it counts from the first ship day on which it can be here.</p>
+/// <p>"nextShortage": the first ship day on which orders wait although the units are here, how many, and the
+/// part that stops them; null when the units are too few for the first day. When it is another part,
+/// "shipment" is the truck to ask about, picked as <method>Packing</method> orders them: the first one with the
+/// part that is overdue or promised by that day and can be here by then. "stillBlockedWithNext" are the orders
+/// that still wait when it arrives too; it counts from the first ship day on which it can be here.</p>
 /// {asOf, productId, name, packs, shipment: {uid, short, supplierId, supplierName, units, earliest} or null,
 /// days: [{shipDay, shipDayName, due, blocked, blockedValue, missing, packs, ships: [{orderId, customerId,
 /// customer, committedShipDate, units, value}], shipsValue, displaced: [the same], displacedValue,
@@ -995,13 +1003,14 @@ ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %St
 	}
 	// the next shortage
 	do result.%Set("nextShortage", "", "null")
-	set first = result.days.%Get(0), next = ""
-	if ('first.packs) || first.stillBlocked quit result
-	for d = 2:1:days {
+	set day = result.days.%Get(0), next = ""
+	if 'day.packs quit result
+	for d = 1:1:days {
 		set day = result.days.%Get(d - 1)
 		if 'day.stillBlocked continue
 		set part = day.stillMissing.%Get(0)
-		set next = {"shipDay":(day.shipDay), "shipDayName":(day.shipDayName), "orders":(day.stillBlocked), "productId":(part.productId), "name":(part.name), "missing":(part.missing), "shipment":null}
+		// orders that wait for the part itself on the first day: the units are too few
+		if (d > 1) || (part.productId '= productId) set next = {"shipDay":(day.shipDay), "shipDayName":(day.shipDayName), "orders":(day.stillBlocked), "productId":(part.productId), "name":(part.name), "missing":(part.missing), "shipment":null}
 		quit
 	}
 	if '$isobject(next) quit result

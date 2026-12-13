@@ -153,7 +153,9 @@ def unit_prices():
 # ---------------------------------------------------------------- tile 1 and the supplier calls
 
 def suppliers(as_of):
-    """Per supplier: delivered, late, early, onTime, latePct, dueOrders, dueValue, dueUnits, items, call."""
+    """Per supplier: delivered, late, early, onTime, latePct, dueOrders, dueValue, dueUnits, items, call. Three
+    reasons for a call: late on 20 percent or more with orders due; an overdue truck with a part that store orders
+    wait for; the truck with the part that runs short next (next)."""
     day = _date(as_of)
     names = {r['ID']: r['Name'] for r in rows('suppliers.csv')}
     stats = {s: collections.Counter() for s in names}
@@ -190,9 +192,13 @@ def suppliers(as_of):
         if supplier:
             items[supplier][line['ProductId']] += float(line['Quantity'])
             value[supplier] += float(line['Value'])
+    follow = next_shortage(as_of)
+    if follow and follow['shipment'] and (follow['shipment']['uid'], follow['productId']) in blocking[follow['shipment']['supplierId']]:
+        follow = None  # orders wait for this overdue truck today already: that is its reason for a call
     out = []
     for sid in sorted(names):
         s = stats[sid]
+        second = follow['shipment']['uid'] if follow and follow['shipment'] and follow['shipment']['supplierId'] == sid else None
         late_pct = s['late'] / s['delivered'] if s['delivered'] else 0.0
         out.append({
             'id': sid, 'name': names[sid], 'delivered': s['delivered'], 'late': s['late'],
@@ -200,8 +206,8 @@ def suppliers(as_of):
             'dueOrders': s['dueOrders'], 'dueValue': round(value[sid], 2),
             'dueUnits': sum(items[sid].values()),
             'items': sorted(items[sid].items(), key=lambda kv: (-kv[1], kv[0])),
-            'latePromised': s['latePromised'], 'blocking': sorted(blocking[sid]), 'carrying': carrying[sid],
-            'call': (late_pct >= CALL_SHARE and s['dueOrders'] > 0) or bool(blocking[sid]),
+            'latePromised': s['latePromised'], 'blocking': sorted(blocking[sid]), 'carrying': carrying[sid], 'next': second,
+            'call': (late_pct >= CALL_SHARE and s['dueOrders'] > 0) or bool(blocking[sid]) or bool(second),
         })
     return out
 
@@ -457,10 +463,10 @@ def what_if(as_of, packs=0, shipment=None, part=None, days=5):
     ship day: {part, packs, days: [{shipDay, due, blocked, blockedValue, missing, packs, ships, shipsValue,
     displaced, displacedValue, stillBlocked, stillBlockedValue, stillMissing}]}; ships and displaced are
     order ids in the order they are served, stillMissing is [(part, units)] for the orders that wait with
-    the units. The part: the one whose waiting orders are worth the most. nextShortage, when the first day is
-    clear: the first later day on which orders wait, {shipDay, orders, productId, missing, shipment}; the
-    shipment is the truck with that part, if it is another one, that is overdue or promised by then and can be
-    here by then; stillBlockedWithNext is what waits on each day when it arrives too."""
+    the units. The part: the one whose waiting orders are worth the most. nextShortage: the first day on which
+    orders wait although the units are here, {shipDay, orders, productId, missing, shipment}, None when the units
+    are too few for the first day; the shipment is the truck with that part, if it is another one, that is overdue
+    or promised by then and can be here by then; stillBlockedWithNext is what waits when it arrives too."""
     worth = {o: value for o, _, _, value in open_orders()}
     ship_days = _ship_days(as_of, days)
 
@@ -496,7 +502,7 @@ def what_if(as_of, packs=0, shipment=None, part=None, days=5):
         out.append(row)
     follow, second = None, None
     short = next((row for row in out if row['stillBlocked']), None) if out[0]['packs'] else None
-    if short and short is not out[0]:
+    if short and (short is not out[0] or short['stillMissing'][0][0] != part):
         p, missing = short['stillMissing'][0]
         if p != part:
             by = datetime.date.fromisoformat(short['shipDay'])
@@ -506,6 +512,11 @@ def what_if(as_of, packs=0, shipment=None, part=None, days=5):
         row['stillBlockedWithNext'] = None if not second else len(_waiting(
             ship, {part: row['packs'], p: second['units'] if second['earliest'] <= row['shipDay'] else 0}))
     return {'part': part, 'packs': packs, 'days': out, 'nextShortage': follow}
+
+
+def next_shortage(as_of):
+    """What runs short next once there is enough of today's missing part (what_if's nextShortage), or None."""
+    return what_if(as_of, 999999)['nextShortage'] if _waiting(ship_day(as_of)) else None
 
 
 # ---------------------------------------------------------------- the application's own dataset
@@ -768,8 +779,8 @@ def humidity_window(start, hours):
 def today(as_of, humid_hours=None):
     """Action lines (kind, subject, money) in the order of the page: what stops today's shipping first.
     1 store orders that wait for a part; 2 late store orders; 3 suppliers to call, those with an
-    overdue shipment that store orders wait for first; 4 damp air; 5 stock; 6 demand plan. Inside a
-    group the larger amount comes first."""
+    overdue shipment that store orders wait for first, then the one whose truck brings the part that runs
+    short next; 4 damp air; 5 stock; 6 demand plan. Inside a group the larger amount comes first."""
     lines = []
     for part in packing(as_of)['parts']:
         lines.append((1, 0, 'blocked', part['productId'], part['value']))
@@ -778,7 +789,7 @@ def today(as_of, humid_hours=None):
         lines.append((2, 0, 'orders', SITE, late['value']))
     for s in suppliers(as_of):
         if s['call']:
-            lines.append((3, 0 if s['blocking'] else 1, 'supplier', s['id'], s['dueValue']))
+            lines.append((3, 0 if s['blocking'] else 1 if s['next'] else 2, 'supplier', s['id'], s['dueValue']))
     bands, sensitive = stock_bands(as_of)
     if humid_hours is not None and humid_hours >= MIN_HUMID_HOURS:
         lines.append((4, 0, 'humidity', SITE, sensitive['value']))

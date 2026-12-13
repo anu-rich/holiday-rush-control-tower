@@ -235,7 +235,7 @@ function renderWhatIf() {
   text('whatif-answer', chosen.sentence);
   // the next shortage, and the truck that brings the part missing then: the second call
   const truck = answer.nextShortage && answer.nextShortage.shipment;
-  renderCall(document.getElementById('whatif-next'), truck ? answer.next + ' ' + answer.nextShortage.sentence : answer.next, 'call them', truck && truck.supplierId);
+  renderCall(document.getElementById('whatif-next'), [answer.next, truck && answer.nextShortage.sentence].filter(Boolean).join(' '), 'call them', truck && truck.supplierId);
   document.querySelectorAll('#whatif-options button').forEach((button, i) => {
     const option = whatIf.options[i];
     const on = answer.shipment ? option.shipment === answer.shipment.uid : !option.shipment && option.units === answer.packs;

@@ -10,7 +10,9 @@ Include %occInclude
 /// </ul>
 /// The list starts with what stops today's shipping: (1) store orders that cannot be packed, (2) late
 /// store orders that can go today, (3) suppliers to call, (4) damp air, (5) stock, (6) the demand
-/// plan; inside a group the larger amount comes first, and every amount says what it is.
+/// plan; inside a group the larger amount comes first, and every amount says what it is. Of the suppliers the
+/// one whose overdue truck stops the next ship day comes first, then the one whose truck brings the part that
+/// runs short next.
 /// Closing a line closes its SCO issue with the note as the
 /// closing comment and records it in <class>HRCT.Data.Ack</class>; the action cubes read that record,
 /// so the line is not raised again for the same day.
@@ -229,18 +231,25 @@ ClassMethod NextTruck(ship As %DynamicObject, asOf As %String) As %String
 
 /// The call about the next shortage, as a step of the call sheet: the shipment, and why the part it brings
 /// matters although no order due by the next ship day waits for it. <var>next</var> is the answer of
-/// <method>HRCT.Metrics.NextShortage</method>, <var>part</var> the name of today's missing part.
-ClassMethod NextStep(next As %DynamicObject, part As %String, asOf As %String) As %String
+/// <method>HRCT.Metrics.NextShortage</method>, <var>part</var> the name of today's missing part; <var>too</var>
+/// when the sheet starts with another shipment of the supplier.
+ClassMethod NextStep(next As %DynamicObject, part As %String, asOf As %String, too As %Boolean = 0) As %String
 {
 	set ship = next.shipment
-	set text = "Call "_ship.supplierName_" about shipment "_ship.short_": "_..N(ship.units)_" "_next.name_", promised for "_..When(ship.promised, asOf)
+	set text = $select(too:"Ask about shipment "_ship.short_" too: ", 1:"Call "_ship.supplierName_" now about shipment "_ship.short_": ")_..N(ship.units)_" "_next.name_", promised for "_..When(ship.promised, asOf)
 	if ship.overdue {
 		set text = text_", "_ship.daysOverdue_" "_..Plural(ship.daysOverdue, "day")_" overdue"
 	} elseif ship.eta '= "" {
 		set text = text_", carrier's ETA "_..Short(ship.eta)
 	}
 	if ship.km '= "" set text = text_", last position "_..N(ship.km)_" km ("_..N(ship.miles)_" miles) from the warehouse"
-	quit text_". With enough "_part_" here, this part runs short next: by "_next.shipDayName_" "_..N(next.orders)_" store "_..Plural(next.orders, "order")_" "_$select(next.orders = 1:"waits", 1:"wait")_" for "_..N(next.missing)_"."
+	quit text_". "_..NextWhy(next, part)
+}
+
+/// "With enough Candy Canes (12 ct) here, this part runs short next: by Thursday 6 store orders wait for 15."
+ClassMethod NextWhy(next As %DynamicObject, part As %String) As %String
+{
+	quit "With enough "_part_" here, this part runs short next: by "_next.shipDayName_" "_..N(next.orders)_" store "_..Plural(next.orders, "order")_" "_$select(next.orders = 1:"waits", 1:"wait")_" for "_..N(next.missing)_"."
 }
 
 /// "10 of the 23 waiting orders ship by Monday, USD 545; 13 wait for 30 Candy Canes (12 ct)." for one ship
@@ -723,7 +732,7 @@ ClassMethod SupplierLine(supplier As %DynamicObject, data As %DynamicObject) As 
 		quit:n>2
 		set items = items_$select(items = "":"", 1:" and ")_..N(item.units)_" "_item.name
 	}
-	set period = ..Range(data.dueFrom, data.dueTo), text = "", held = supplier.blocking.%Size()
+	set period = ..Range(data.dueFrom, data.dueTo), text = "", held = supplier.blocking.%Size(), next = supplier.nextShortage
 	if held {
 		set h = supplier.blocking.%Get(0)
 		set text = "Shipment "_h.short_" with "_..N(h.units)_" "_h.name_" was promised for "_..Short(h.promised)_" and has not arrived; "_..N(h.orders)_" store "_..Plural(h.orders, "order")_" "_$select(h.orders = 1:"waits", 1:"wait")_" for the part. "
@@ -736,6 +745,12 @@ ClassMethod SupplierLine(supplier As %DynamicObject, data As %DynamicObject) As 
 			set text = text_"Its shipment "_h.short_" with "_..N(h.units)_" "_h.name_" is promised for "_..When(h.promised, data.asOf)_$select(h.eta '= "":" (carrier's ETA "_..Short(h.eta)_")", 1:"")_"; "_..N(h.orders)_" store "_..Plural(h.orders, "order")_" "_$select(h.orders = 1:"waits", 1:"wait")_" for the part: ask about it. "
 		}
 	}
+	if $isobject(next) {
+		set ship = next.shipment
+		set text = text_$select(held:"Its shipment ", 1:"Shipment ")_ship.short_" with "_..N(ship.units)_" "_next.name_$select(ship.overdue:" was promised for "_..Short(ship.promised)_" and has not arrived", 1:" is promised for "_..When(ship.promised, data.asOf))
+		if ship.km '= "" set text = text_"; it is "_..N(ship.km)_" km away"
+		set text = text_". "_..NextWhy(next, ##class(HRCT.Metrics).Cached("Packing", data.asOf).parts.%Get(0).name)_" "
+	}
 	set share = $select(supplier.delivered:(supplier.late * 100) / supplier.delivered, 1:0)
 	set text = text_..N(supplier.late)_" of "_..N(supplier.delivered)_" deliveries arrived more than "_data.lateHours_" h after the requested time ("_$fnumber(share, ",", 1)_" percent)."
 	if supplier.dueOrders {
@@ -744,7 +759,7 @@ ClassMethod SupplierLine(supplier As %DynamicObject, data As %DynamicObject) As 
 		set text = text_"."
 	}
 	quit {
-		"kpi":"HRCTSuppliersToCall", "kind":"supplier", "group":3, "sub":($select(held:0, 1:1)), "objectType":"Supplier", "objectId":(supplier.id),
+		"kpi":"HRCTSuppliersToCall", "kind":"supplier", "group":3, "sub":($select(held:0, $isobject(next):1, 1:2)), "objectType":"Supplier", "objectId":(supplier.id),
 		"title":("Call "_supplier.name), "text":(text), "backup":(..BackupText(supplier)), "callSupplier":(supplier.id),
 		"money":(supplier.dueValue), "moneyLabel":("open purchase orders due "_period),
 		"units":(supplier.dueUnits), "how":"how.html#suppliers",
@@ -772,8 +787,8 @@ ClassMethod BackupText(supplier As %DynamicObject) As %String
 }
 
 /// Sam's call sheet for one supplier: its delivery record against the requested and the promised
-/// date, its overdue shipments that store orders wait for, the purchase orders due, the backup
-/// suppliers and what to do, with the SCO issue of its "Today" line when it has one.
+/// date, its overdue shipments that store orders wait for, its truck with the part that runs short next, the
+/// purchase orders due, the backup suppliers and what to do, with the SCO issue of its "Today" line when it has one.
 /// {asOf, dueFrom, dueTo, lateHours, callShare, backupLeadDays, supplier: {...}, decision: {call,
 /// headline, steps: [...]}, line: {kpi, issue, handled} or null}, or "" for an unknown supplier.
 ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicObject
@@ -789,7 +804,7 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 	set share = $select(supplier.delivered:(supplier.late * 100) / supplier.delivered, 1:0)
 	set record = ..N(supplier.late)_" of "_..N(supplier.delivered)_" deliveries arrived more than "_data.lateHours_" h after the requested time ("_$fnumber(share, ",", 1)_" percent)."
 	set due = ..N(supplier.dueOrders)_" open purchase "_..Plural(supplier.dueOrders, "order")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_", "_..N(supplier.dueUnits)_" units)"
-	set held = supplier.blocking.%Size()
+	set held = supplier.blocking.%Size(), next = supplier.nextShortage
 	// an overdue shipment that store orders wait for: the first thing to ask about
 	set iter = supplier.blocking.%GetIterator()
 	while iter.%GetNext(.k, .h) {
@@ -810,8 +825,11 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 			do steps.%Push("No other supplier with spare capacity can deliver "_h.name_" within "_data.backupLeadDays_" days: ask "_name_" for a firm arrival time.")
 		}
 	}
+	// its truck brings the part that runs short next
+	if $isobject(next) do steps.%Push(..NextStep(next, packing.parts.%Get(0).name, asOf, held > 0))
+	set named = held || $isobject(next)
 	if supplier.callLate {
-		do steps.%Push($select(held:"Also confirm the ", 1:"Call "_name_" now: confirm the ")_due_". "_record)
+		do steps.%Push($select(named:"Also confirm the ", 1:"Call "_name_" now: confirm the ")_due_". "_record)
 		set iter = supplier.backupCalls.%GetIterator()
 		while iter.%GetNext(.k, .call) {
 			set first = call.items.%Get(0)
@@ -822,9 +840,9 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 			while iter.%GetNext(.k, .item) { set names = names_$select(names = "":"", 1:", ")_item.name, units = units + item.units }
 			do steps.%Push("No other supplier can deliver "_names_" ("_..N(units)_" units) within "_data.backupLeadDays_" days: ask "_name_" for firm dates.")
 		}
-	} elseif held && supplier.dueOrders {
+	} elseif named && supplier.dueOrders {
 		do steps.%Push("Also confirm the "_due_". "_record)
-	} elseif held {
+	} elseif named {
 		do steps.%Push("Nothing else is due from "_name_" "_period_". "_record)
 	} elseif supplier.dueOrders {
 		do steps.%Push("No call needed: "_$fnumber(share, ",", 1)_" percent of its deliveries were late, under the "_(data.callShare * 100)_" percent threshold, and none of its overdue shipments holds up a store order due by "_packing.shipDayName_". "_..N(supplier.dueOrders)_" "_..Plural(supplier.dueOrders, "order")_" "_$select(supplier.dueOrders = 1:"is", 1:"are")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_").")
@@ -853,14 +871,7 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 	set headline = $select(supplier.call:"Call "_name_" today", supplier.dueOrders:"No call needed", 1:"Nothing due")
 	set decision = {"headline":(headline), "steps":(steps)}
 	do decision.%Set("call", supplier.call, "boolean")
-	set sheet = {"asOf":(asOf), "dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "period":(period), "lateHours":(data.lateHours), "callShare":(data.callShare), "backupLeadDays":(data.backupLeadDays), "supplier":(supplier), "decision":(decision), "nextShortage":null}
-	// its truck brings the part that runs short next: the second call of the day
-	set next = ##class(HRCT.Metrics).NextShortage(asOf)
-	if $isobject(next) && $isobject(next.shipment) && (next.shipment.supplierId = supplierId) {
-		set next.headline = "Call "_name_" about the next shortage"
-		set next.step = ..NextStep(next, packing.parts.%Get(0).name, asOf)
-		set sheet.nextShortage = next
-	}
+	set sheet = {"asOf":(asOf), "dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "period":(period), "lateHours":(data.lateHours), "callShare":(data.callShare), "backupLeadDays":(data.backupLeadDays), "supplier":(supplier), "decision":(decision)}
 	// the line's SCO issue, open or handled today
 	do ..OpenIssues(.issues)
 	set handled = ##class(HRCT.Data.Ack).Info("HRCTSuppliersToCall", supplierId, asOf)

@@ -1,7 +1,7 @@
 /// IRIS BI cube with one fact per supplier (SC.Data.Supplier): deliveries up to the as-of date, how
 /// many arrived more than 8 hours after the requested time and after the promised time, the purchase
 /// orders due in the next 7 days, the store orders that wait for a part on one of its overdue
-/// shipments, and whether the supplier gets a call today. The issue KPI HRCTSuppliersToCall raises one
+/// shipments, and whether the supplier gets a call today (the rule: <method>HRCT.Metrics.Suppliers</method>). The issue KPI HRCTSuppliersToCall raises one
 /// SCO issue per supplier whose CallAction state is Open. Rebuilt when the as-of date changes;
 /// <class>HRCT.Actions</class> updates one fact when its line is closed.
 Class HRCT.Cube.SupplierRisk Extends %DeepSee.CubeDefinition [ DependsOn = (HRCT.AsOf, HRCT.Metrics, HRCT.Actions) ]

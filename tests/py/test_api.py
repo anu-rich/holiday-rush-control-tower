@@ -431,7 +431,8 @@ class WhatIfTest(unittest.TestCase):
             missing = int(oracle.what_if(as_of)['days'][0]['missing'])
             for packs in sorted({0, 1, missing // 2, missing - 1, missing, missing + 1, 440}):
                 self.check(as_of, 'packs=%d' % packs, oracle.what_if(as_of, packs))
-        self.assertEqual(self.seen, {'2026-12-10', ASOF, '2026-12-14'}, 'the dates on which another part runs short next and a truck brings it')
+        self.assertEqual(self.seen, {'2026-12-10', ASOF, '2026-12-14', '2026-12-16', '2026-12-18', '2026-12-21', '2026-12-25'},
+                         'the dates on which another part runs short next and a truck brings it')
 
     def test_two_calls(self):
         """With the truck of the first sentence and the one of the next shortage no order waits on any of the
@@ -444,21 +445,28 @@ class WhatIfTest(unittest.TestCase):
         follow = got['nextShortage']
         self.assertEqual(follow['sentence'], 'The overdue truck from North Pole Confections with 310 is 3 km away: call them.')
         sheet = get('/suppliers/' + follow['shipment']['supplierId'])
-        self.assertEqual((sheet['nextShortage']['shipment']['uid'], sheet['nextShortage']['headline']),
-                         (follow['shipment']['uid'], 'Call North Pole Confections about the next shortage'))
-        self.assertEqual(sheet['nextShortage']['step'], 'Call North Pole Confections about shipment c7ebaac4: 310 Gingerbread Cookies (10 ct), promised for Dec 8, '
-                         '3 days overdue, last position 3 km (2 miles) from the warehouse. With enough Candy Canes (12 ct) here, this part runs '
-                         'short next: by Thursday 6 store orders wait for 15.')
-        # whatever arrives first, a truck named for the next shortage is on its supplier's call sheet, and on no other
-        for as_of in ('2026-12-10', ASOF, '2026-12-15', '2026-12-16'):
-            named = {s: get('/suppliers/%s?asOf=%s' % (s, as_of))['nextShortage'] for s in ('SUP-0001', 'SUP-0002', 'SUP-0003', 'SUP-0004', 'SUP-0005', 'SUP-0006')}
-            named = {s: n['shipment']['uid'] for s, n in named.items() if n}
+        self.assertEqual((sheet['supplier']['nextShortage']['shipment']['uid'], sheet['decision']['headline']),
+                         (follow['shipment']['uid'], 'Call North Pole Confections today'))
+        # on Wednesday, Dec 16 the second part stops orders on the next ship day itself
+        answer = get('/what-if?packs=440&asOf=2026-12-16')
+        self.assertEqual((answer['days'][0]['sentence'], answer['next'], answer['nextShortage']['shipDay'], answer['nextShortage']['shipment']['uid'][:8]),
+                         ('39 of the 45 waiting orders ship by Thursday, USD 3,499; 6 wait for 15 Gingerbread Cookies (10 ct).', '', '2026-12-17', 'c7ebaac4'))
+        # whatever arrives first, a truck named for the next shortage has its supplier called: on the sheet as the truck of
+        # the next shortage, or, when orders wait for that part today already (Dec 22), as the overdue truck that holds them up
+        for as_of in ('2026-12-10', ASOF, '2026-12-16', '2026-12-22'):
+            sheets = {s: get('/suppliers/%s?asOf=%s' % (s, as_of)) for s in ('SUP-0001', 'SUP-0002', 'SUP-0003', 'SUP-0004', 'SUP-0005', 'SUP-0006')}
+            self.assertEqual({s: sheet['decision']['call'] for s, sheet in sheets.items()}, {s['id']: s['call'] for s in oracle.suppliers(as_of)}, as_of)
+            named = {s: sheet['supplier']['nextShortage']['shipment']['uid'] for s, sheet in sheets.items() if sheet['supplier']['nextShortage']}
+            held = {s: [h['uid'] for h in sheet['supplier']['blocking']] for s, sheet in sheets.items()}
             wanted = {}
             for packs in (50, 100, 300, 440, 999999):
                 follow = oracle.what_if(as_of, packs)['nextShortage']
                 if follow and follow['shipment']:
                     wanted[follow['shipment']['supplierId']] = follow['shipment']['uid']
-            self.assertEqual(named, wanted, as_of)
+            self.assertTrue(wanted, as_of)
+            for supplier, uid in wanted.items():
+                self.assertTrue(named.get(supplier) == uid or uid in held[supplier], (as_of, supplier, uid))
+                self.assertFalse(named.get(supplier) == uid and uid in held[supplier], 'one truck, one step')
 
     def test_every_truck_with_the_part(self):
         """The units of a truck count from the first ship day on which it can be here."""
@@ -598,7 +606,19 @@ class TodayTest(unittest.TestCase):
         self.assertTrue(line['text'].startswith('Shipment d9882c88 with 440 Candy Canes (12 ct) was promised for Dec 9 and has not arrived; '
                                                 '23 store orders wait for the part. Its shipment 313fe7b5 with 160 more is promised for Dec 14. 29 of 276 deliveries'), line['text'])
         suppliers = [line['objectId'] for line in self.today['lines'] if line['kind'] == 'supplier']
-        self.assertEqual(suppliers[0], 'SUP-0003', 'the supplier that holds up store orders is the first call')
+        self.assertEqual(suppliers, ['SUP-0003', 'SUP-0001', 'SUP-0002', 'SUP-0005'],
+                         'the truck that stops Monday, the truck with the part that runs short on Thursday, then the poor records')
+
+    def test_north_pole_line(self):
+        """The second call of the day: on time with 94 percent of its deliveries, but its overdue truck brings the part
+        that runs short next. A line like the others, with its SCO issue."""
+        line = next(line for line in self.today['lines'] if line['objectId'] == 'SUP-0001')
+        self.assertEqual((line['title'], line['callSupplier'], line['kpi']), ('Call North Pole Confections', 'SUP-0001', 'HRCTSuppliersToCall'))
+        self.assertTrue(line['text'].startswith('Shipment c7ebaac4 with 310 Gingerbread Cookies (10 ct) was promised for Dec 8 and has not arrived; it is 3 km '
+                                                'away. With enough Candy Canes (12 ct) here, this part runs short next: by Thursday 6 store orders wait '
+                                                'for 15. 17 of 304 deliveries arrived more than 8 h after the requested time (5.6 percent). 13 open '
+                                                'purchase orders are due Dec 12-18, including '), line['text'])
+        self.assertIsNotNone(line['issue'])
 
     def test_golden_oven_line_reads_as_planned(self):
         line = next(line for line in self.today['lines'] if line['objectId'] == 'SUP-0002')
@@ -635,7 +655,7 @@ class TodayTest(unittest.TestCase):
     def test_supplier_issues_raised_by_the_kpi(self):
         open_issues = [i for i in sco_issues('HRCTSuppliersToCall') if i.get('status') != 'closed']
         self.assertEqual(sorted(i['impactedObjectId'] for i in open_issues), sorted(s['id'] for s in oracle.suppliers(ASOF) if s['call']))
-        self.assertEqual(sorted(i['impactedObjectId'] for i in open_issues), ['SUP-0002', 'SUP-0003', 'SUP-0005'])
+        self.assertEqual(sorted(i['impactedObjectId'] for i in open_issues), ['SUP-0001', 'SUP-0002', 'SUP-0003', 'SUP-0005'])
         for issue in open_issues:
             self.assertEqual(issue.get('triggerType'), 'KPI')
             self.assertEqual(issue.get('impactedObjectType'), 'Supplier')
@@ -693,6 +713,20 @@ class SupplierCallSheetTest(unittest.TestCase):
         self.assertTrue(steps[3].startswith('Also confirm the 14 open purchase orders due Dec 12-18 (USD 39,985'), steps[3])
         self.assertEqual(len(steps), 4)
         self.assertEqual([(b['uid'][:8], b['productId']) for b in sheet['supplier']['blocking']], [('d9882c88', 'PART001')])
+        self.assertIsNotNone(sheet['line'], 'the supplier line has its SCO issue')
+
+    def test_north_pole_confections(self):
+        """The call about the next shortage: the truck first, then the orders due; with its SCO issue."""
+        sheet = get('/suppliers/SUP-0001')
+        self.assertTrue(sheet['decision']['call'])
+        self.assertFalse(sheet['supplier']['callLate'])
+        self.assertEqual(sheet['supplier']['blocking'], [], 'no order due by Monday waits for its truck')
+        self.assertEqual(sheet['decision']['headline'], 'Call North Pole Confections today')
+        self.assertEqual(sheet['decision']['steps'], [
+            'Call North Pole Confections now about shipment c7ebaac4: 310 Gingerbread Cookies (10 ct), promised for Dec 8, 3 days overdue, last position '
+            '3 km (2 miles) from the warehouse. With enough Candy Canes (12 ct) here, this part runs short next: by Thursday 6 store orders wait for 15.',
+            'Also confirm the 13 open purchase orders due Dec 12-18 (USD 36,543, 6,230 units). 17 of 304 deliveries arrived more than 8 h after the '
+            'requested time (5.6 percent).'])
         self.assertIsNotNone(sheet['line'], 'the supplier line has its SCO issue')
 
     def test_only_a_truck_that_can_be_here_covers_the_missing_units(self):

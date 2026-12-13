@@ -17,7 +17,8 @@ Method TestCandidates()
 	do $$$AssertEquals($get(seen("HRCTSuppliersToCall", "SUP-0005")), 54180, "call Prairie Crunch Snacks")
 	do $$$AssertEquals($get(seen("HRCTOrdersToChase", "LOC-WARE-001")), 9643.11, "chase 89 store orders")
 	do $$$AssertEquals($get(seen("HRCTBasketsAbovePlan", "PROD006")), 629.79, "raise the plan for Fireside Snack Box")
-	do $$$AssertNotTrue($data(seen("HRCTSuppliersToCall", "SUP-0001")), "North Pole Confections is on time")
+	do $$$AssertEquals($get(seen("HRCTSuppliersToCall", "SUP-0001")), 36542.5, "call North Pole Confections: on time, but its overdue truck brings the part that runs short next")
+	do $$$AssertNotTrue($data(seen("HRCTSuppliersToCall", "SUP-0006")), "Ribbon & Box Packaging is on time")
 }
 
 Method TestTodayStartsWithWhatStopsShipping()
@@ -37,6 +38,7 @@ Method TestTodayStartsWithWhatStopsShipping()
 	do $$$AssertEquals(today.lines.%Get(0).title, "23 store orders wait for 50 Candy Canes (12 ct)")
 	do $$$AssertEquals(today.lines.%Get(1).kpi, "HRCTOrdersToChase", "then the late store orders")
 	do $$$AssertEquals(today.lines.%Get(2).objectId, "SUP-0003", "then the calls, the supplier with the overdue truck first")
+	do $$$AssertEquals(today.lines.%Get(3).objectId, "SUP-0001", "then the one whose truck brings the part that runs short next")
 	do $$$AssertEquals(today.headline, "23 of the 140 store orders due to ship by Monday cannot be packed: 50 Candy Canes (12 ct) are missing.")
 	do $$$AssertEquals(today.headlineDetail, "Shipment d9882c88 from Cocoa Ridge Chocolatiers carries 440 and was promised for Dec 9: call them first. Shipment a4d7b9fc from Golden Oven Bakery carries 430 and is promised for today (carrier's ETA Dec 13). Last resort, if neither will be here by Monday: North Pole Confections can deliver 50 in 2 days for USD 132; order by Saturday.")
 }
@@ -80,7 +82,8 @@ Method TestWhatIfSentences()
 	set ship.km = "", ship.overdue = 1
 	do $$$AssertEquals(##class(HRCT.Actions).NextTruck(ship, "2026-12-11"), "The overdue truck from Golden Oven Bakery with 1,120 has not reported its position: call them.")
 	set ship.overdue = 0, next = {"name":"Ribbon", "shipDayName":"Friday", "orders":1, "missing":4, "shipment":(ship)}
-	do $$$AssertEquals(##class(HRCT.Actions).NextStep(next, "Cocoa", "2026-12-11"), "Call Golden Oven Bakery about shipment a4d7b9fc: 1,120 Ribbon, promised for Dec 15, carrier's ETA Dec 16. With enough Cocoa here, this part runs short next: by Friday 1 store order waits for 4.")
+	do $$$AssertEquals(##class(HRCT.Actions).NextStep(next, "Cocoa", "2026-12-11"), "Call Golden Oven Bakery now about shipment a4d7b9fc: 1,120 Ribbon, promised for Dec 15, carrier's ETA Dec 16. With enough Cocoa here, this part runs short next: by Friday 1 store order waits for 4.")
+	do $$$AssertTrue($extract(##class(HRCT.Actions).NextStep(next, "Cocoa", "2026-12-11", 1), 1, 60) = "Ask about shipment a4d7b9fc too: 1,120 Ribbon, promised for ", "after another shipment of the supplier")
 	do $$$AssertEquals(data.days.%Get(4).sentence, "41 of the 51 waiting orders ship by Friday, USD 3,899; 12 wait for 28 Gingerbread Cookies (10 ct), 2 of them because orders ahead of them now ship.")
 	do $$$AssertEquals(##class(HRCT.Actions).WhatIf("2026-12-11").days.%Get(0).sentence, "23 orders due by Monday wait, USD 1,975.")
 	do $$$AssertEquals(##class(HRCT.Actions).WhatIf("2026-12-11", , , "cbe56f78").days.%Get(0).sentence, "Shipment cbe56f78 cannot be here before Dec 16; 23 orders due by Monday wait, USD 1,975.")
