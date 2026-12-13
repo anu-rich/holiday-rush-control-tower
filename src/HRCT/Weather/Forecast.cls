@@ -29,7 +29,7 @@ Parameter LATITUDE = "40.26407";
 
 Parameter LONGITUDE = "-76.79541";
 
-Parameter USERAGENT = "holiday-rush-control-tower/1.2 (+https://github.com/anu-rich/holiday-rush-control-tower)";
+Parameter USERAGENT = "holiday-rush-control-tower/1.3 (+https://github.com/anu-rich/holiday-rush-control-tower)";
 
 /// Relative humidity (percent) from which an hour counts as damp.
 Parameter THRESHOLD = 85;

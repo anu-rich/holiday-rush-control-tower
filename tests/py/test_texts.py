@@ -70,6 +70,14 @@ class SameTextTest(unittest.TestCase):
         first = re.search(r'<tr><td>1</td>.*?</tr>', read('web', 'how.html')).group(0)
         self.assertTrue(first.endswith('<td>value of the baskets still to ship in the orders that wait for it</td></tr>'), first)
 
+    def test_the_version(self):
+        """module.xml (IPM), HRCT.Setup (/health) and the names under which the programs call other servers."""
+        version = re.search(r'<Version>(.*?)</Version>', read('module.xml')).group(1)
+        self.assertIn('Parameter VERSION = "%s";' % version, read('src', 'HRCT', 'Setup.cls'))
+        short = version.rsplit('.', 1)[0]
+        for path in (('src', 'HRCT', 'Weather', 'Forecast.cls'), ('python', 'hrct_fetch.py'), ('docker', 'weather', 'server.py')):
+            self.assertEqual(re.findall(r"(?:holiday-rush-control-tower|hrct-weather)/([\d.]+)", read(*path)), [short], path[-1])
+
     def test_the_weather_note_of_the_dashboard(self):
         """The dashboard in dfi/ is the export of what HRCT.BI creates: both say that the weather is a recording."""
         created = json.loads('"%s"' % re.search(r'"note":"((?:[^"\\]|\\.)*)"', read('src', 'HRCT', 'BI.cls')).group(1))

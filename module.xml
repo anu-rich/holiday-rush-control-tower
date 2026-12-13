@@ -3,8 +3,8 @@
   <Document name="holiday-rush-control-tower.ZPM">
     <Module>
       <Name>holiday-rush-control-tower</Name>
-      <Version>1.2.0</Version>
-      <Description>One-page control tower for InterSystems Supply Chain Orchestrator: which store orders cannot be packed today, which part and which overdue truck stop them, whom to call and who can deliver instead (from an own dataset of supplier capacity in SCO ProductionCapacity); five tiles and a daily action list where every line is an SCO issue raised by a Business KPI or a weather event. Uses SCO cubes, Business KPIs, Issue Management, a custom object fed by a production service, an IRIS BI dashboard and Embedded Python; downloads the CrunchCo contest dataset at install (pinned commit, SHA-256 checked).</Description>
+      <Version>1.3.0</Version>
+      <Description>One-page control tower for InterSystems Supply Chain Orchestrator: which store orders cannot be packed today, which part and which overdue truck stop them, whom to call, what ships if the truck arrives and what runs short next, and who can deliver instead (from an own, made-up dataset of supplier capacity in SCO ProductionCapacity); five tiles and a daily action list where every line is an SCO issue raised by a Business KPI or a weather event. Uses SCO cubes, Business KPIs, Issue Management, a custom object fed by a production service, an IRIS BI dashboard and Embedded Python; downloads the CrunchCo contest dataset at install (pinned commit, SHA-256 checked).</Description>
       <Keywords>supply chain orchestrator,sco,control tower,kpi,issue management,iris bi,embedded python,rest,own dataset</Keywords>
       <Author>
         <Notes>Written by AI coding agents (Claude, Anthropic) at the request of anu-rich</Notes>
