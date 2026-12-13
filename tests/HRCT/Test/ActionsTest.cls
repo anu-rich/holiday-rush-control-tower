@@ -74,6 +74,13 @@ Method TestWhatIfSentences()
 	do $$$AssertEquals(data.next, "Next shortage if nothing else arrives: by Tuesday 5 orders wait for 12 Candy Canes (12 ct).")
 	set data = ##class(HRCT.Actions).WhatIf("2026-12-11", , , "d9882c88")
 	do $$$AssertEquals(data.next, "Next shortage if nothing else arrives: by Thursday 6 orders wait for 15 Gingerbread Cookies (10 ct).")
+	do $$$AssertEquals(data.nextShortage.sentence, "The overdue truck from North Pole Confections with 310 is 3 km away: call them.")
+	set ship = {"supplierName":"Golden Oven Bakery", "units":1120, "overdue":false, "promised":"2026-12-15", "km":98, "miles":61, "short":"a4d7b9fc", "eta":"2026-12-16"}
+	do $$$AssertEquals(##class(HRCT.Actions).NextTruck(ship, "2026-12-11"), "The truck from Golden Oven Bakery with 1,120, promised for Dec 15, is 98 km away: call them.")
+	set ship.km = "", ship.overdue = 1
+	do $$$AssertEquals(##class(HRCT.Actions).NextTruck(ship, "2026-12-11"), "The overdue truck from Golden Oven Bakery with 1,120 has not reported its position: call them.")
+	set ship.overdue = 0, next = {"name":"Ribbon", "shipDayName":"Friday", "orders":1, "missing":4, "shipment":(ship)}
+	do $$$AssertEquals(##class(HRCT.Actions).NextStep(next, "Cocoa", "2026-12-11"), "Call Golden Oven Bakery about shipment a4d7b9fc: 1,120 Ribbon, promised for Dec 15, carrier's ETA Dec 16. With enough Cocoa here, this part runs short next: by Friday 1 store order waits for 4.")
 	do $$$AssertEquals(data.days.%Get(4).sentence, "41 of the 51 waiting orders ship by Friday, USD 3,899; 12 wait for 28 Gingerbread Cookies (10 ct), 2 of them because orders ahead of them now ship.")
 	do $$$AssertEquals(##class(HRCT.Actions).WhatIf("2026-12-11").days.%Get(0).sentence, "23 orders due by Monday wait, USD 1,975.")
 	do $$$AssertEquals(##class(HRCT.Actions).WhatIf("2026-12-11", , , "cbe56f78").days.%Get(0).sentence, "Shipment cbe56f78 cannot be here before Dec 16; 23 orders due by Monday wait, USD 1,975.")

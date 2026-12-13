@@ -65,12 +65,12 @@ Base URL `http://localhost:52773/hrct/api/v1`, Basic authentication, JSON in and
 |---|---|
 | `GET /today` | the first sentence, the ways out it names, and the action list; each line has its amount, what the amount is, and its SCO issue |
 | `GET /packing?asOf=` | the store orders due by the next ship day: which can be packed, which part stops the others, the shipments that carry it, who can deliver instead, and the orders that wait |
-| `GET /what-if?packs=20`, `?shipment={uid}`, `&days=1..5`, `&asOf=` | the waiting orders that ship if 20 more units of the missing part, or those of that shipment, arrive by the next ship day, in the order they are packed and with their value; the orders that would wait instead; what is still missing; for that day and the four ship days after it |
+| `GET /what-if?packs=20`, `?shipment={uid}`, `&days=1..5`, `&asOf=` | the waiting orders that ship if 20 more units of the missing part, or those of that shipment, arrive by the next ship day, in the order they are packed and with their value; the orders that would wait instead; what is still missing; for that day and the four ship days after it. `nextShortage`: what runs short next, and the truck that brings it |
 | `POST /actions/{uid}/close` | closes the line's SCO issue with `{"note":"..."}` as the comment |
 | `GET /tiles` | the five tiles with exact figures |
 | `GET /kpis` | this application's SCO Business KPI values, read through SCO's Analytics API |
 | `GET /items/{item}/next-lot?asOf=` | the in-stock lot that expires next among lots that can still ship |
-| `GET /suppliers/{id}` | a supplier's call sheet: deliveries against both dates, its overdue shipments that store orders wait for, orders due, a backup for each part, the calls in order, its SCO issue |
+| `GET /suppliers/{id}` | a supplier's call sheet: deliveries against both dates, its overdue shipments that store orders wait for, its truck with the part that runs short next, orders due, a backup for each part, the calls in order, its SCO issue |
 | `GET /weather`, `POST /weather/refresh?source=` | the stored forecast; fetch now |
 | `GET /health`, `GET /as-of`, `PUT /as-of`, `GET /dataset`, `GET /inventory/expiry`, `GET /python` | application state and the dataset |
 

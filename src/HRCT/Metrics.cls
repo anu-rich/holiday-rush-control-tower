@@ -745,78 +745,18 @@ ClassMethod Packing(asOf As %String = "") As %DynamicObject
 		quit:o=""
 		set packableMore = packableMore + 1
 	}
-	// shipments on the way that carry a blocking part
-	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, latitude, longitude FROM SC_Data.Location")
-	while rs.%Next() {
-		set id = rs.%Get("uid"), lat = $zstrip(rs.%Get("latitude"), "<>W"), lon = $zstrip(rs.%Get("longitude"), "<>W")
-		if (id '= "") && (lat '= "") && (lon '= "") set place(id) = lat_","_lon
-	}
-	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, supplierId, actualTimeOfArrival, committedTimeOfArrival, estimatedTimeOfArrival, latestCoordinate, destinationLocationId FROM SC_Data.SupplyShipment")
-	while rs.%Next() {
-		set s = rs.%Get("uid"), arrived = ##class(HRCT.Util.SQL).Day(rs.%Get("actualTimeOfArrival"))
-		if (s = "") || ((arrived '= "") && (arrived <= today)) continue
-		set way(s) = $listbuild(rs.%Get("supplierId"), ##class(HRCT.Util.SQL).Day(rs.%Get("committedTimeOfArrival")),
-			##class(HRCT.Util.SQL).Day(rs.%Get("estimatedTimeOfArrival")), rs.%Get("latestCoordinate"), rs.%Get("destinationLocationId"))
-	}
-	set rs = ##class(HRCT.Util.SQL).Run("SELECT supplyShipmentId, productId, quantityShipped FROM SC_Data.SupplyShipmentLine")
-	while rs.%Next() {
-		set s = rs.%Get("supplyShipmentId"), p = rs.%Get("productId")
-		if (s = "") || (p = "") continue
-		if '$data(block(p)) continue
-		if '$data(way(s)) continue
-		set carried(p, s) = $get(carried(p, s)) + rs.%Get("quantityShipped")
-	}
+	do ..Shipments(.block, today, shipDay, .ships)
 	do ..Capacity(.offers)
 	do ..LateShares(today, .share, .names, .kept)
 	set c = ""
 	for {
 		set c = $order(block(c), 1, orders)
 		quit:c=""
-		kill sorted, excluded, distance
-		set s = ""
-		for {
-			set s = $order(carried(c, s), 1, units)
-			quit:s=""
-			set w = way(s), promised = $listget(w, 2), to = $listget(w, 5)
-			set km = ..Km($listget(w, 4), $select(to = "":"", 1:$get(place(to))))
-			set distance(s) = km
-			// overdue first, then by promised date, the nearer one first
-			set sorted($select((promised '= "") && (promised < today):0, 1:1), +promised, $select(km = "":999999, 1:+km), s) = units
-		}
-		set shipments = [], k = ""
-		for {
-			set k = $order(sorted(k))
-			quit:k=""
-			set d = ""
-			for {
-				set d = $order(sorted(k, d))
-				quit:d=""
-				set far = ""
-				for {
-					set far = $order(sorted(k, d, far))
-					quit:far=""
-					set s = ""
-					for {
-						set s = $order(sorted(k, d, far, s), 1, units)
-						quit:s=""
-						set w = way(s), supplier = $listget(w, 1), promised = $listget(w, 2), eta = $listget(w, 3), km = distance(s)
-						set item = {"uid":(s), "short":($extract(s, 1, 8)), "supplierId":(supplier),
-							"supplierName":($select(supplier = "":"", 1:$get(names(supplier)))), "units":(+units),
-							"promised":($select(promised = "":"", 1:$zdate(promised, 3))), "eta":($select(eta = "":"", 1:$zdate(eta, 3))),
-							"daysOverdue":($select(k = 0:today - promised, 1:0))}
-						do item.%Set("overdue", (k = 0), "boolean")
-						do item.%Set("byShipDay", ((promised '= "") && (promised <= shipDay)), "boolean")
-						if km = "" {
-							do item.%Set("km", "", "null"), item.%Set("miles", "", "null")
-						} else {
-							set item.km = +$normalize(km, 0), item.miles = +$normalize(km / 1.609344, 0)
-						}
-						set item.earliest = $select(km = "":"", 1:$zdate(today + ((km * ..#ROADFACTOR) \ ..#TRUCKDAYKM), 3))
-						do shipments.%Push(item)
-						if (k = 0) && (supplier '= "") set excluded(supplier) = ""
-					}
-				}
-			}
+		// the suppliers of the overdue shipments are no backup
+		kill excluded
+		set shipments = ships(c), iter = shipments.%GetIterator()
+		while iter.%GetNext(.k, .ship) {
+			if ship.overdue && (ship.supplierId '= "") set excluded(ship.supplierId) = ""
 		}
 		set missing = needed(c) - $get(usable(c))
 		set part = {"productId":(c), "name":($listget($get(info(c)), 1)), "usable":(+$get(usable(c))), "needed":(+needed(c)),
@@ -862,6 +802,90 @@ ClassMethod Packing(asOf As %String = "") As %DynamicObject
 	}
 }
 
+/// The shipments on the way on <var>today</var> (not delivered by then) that carry the parts which are the
+/// subscripts of <var>parts</var>: list(part) = the "shipments" of <method>Packing</method>, the overdue ones
+/// first, then by promised date, the nearer one first. "byShipDay" means promised by <var>shipDay</var>.
+ClassMethod Shipments(ByRef parts, today As %Integer, shipDay As %Integer, Output list) [ Private ]
+{
+	kill list
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, latitude, longitude FROM SC_Data.Location")
+	while rs.%Next() {
+		set id = rs.%Get("uid"), lat = $zstrip(rs.%Get("latitude"), "<>W"), lon = $zstrip(rs.%Get("longitude"), "<>W")
+		if (id '= "") && (lat '= "") && (lon '= "") set place(id) = lat_","_lon
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name FROM SC_Data.Supplier")
+	while rs.%Next() {
+		set id = rs.%Get("uid")
+		if id '= "" set names(id) = rs.%Get("name")
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, supplierId, actualTimeOfArrival, committedTimeOfArrival, estimatedTimeOfArrival, latestCoordinate, destinationLocationId FROM SC_Data.SupplyShipment")
+	while rs.%Next() {
+		set s = rs.%Get("uid"), arrived = ##class(HRCT.Util.SQL).Day(rs.%Get("actualTimeOfArrival"))
+		if (s = "") || ((arrived '= "") && (arrived <= today)) continue
+		set way(s) = $listbuild(rs.%Get("supplierId"), ##class(HRCT.Util.SQL).Day(rs.%Get("committedTimeOfArrival")),
+			##class(HRCT.Util.SQL).Day(rs.%Get("estimatedTimeOfArrival")), rs.%Get("latestCoordinate"), rs.%Get("destinationLocationId"))
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT supplyShipmentId, productId, quantityShipped FROM SC_Data.SupplyShipmentLine")
+	while rs.%Next() {
+		set s = rs.%Get("supplyShipmentId"), p = rs.%Get("productId")
+		if (s = "") || (p = "") continue
+		if '$data(parts(p)) continue
+		if '$data(way(s)) continue
+		set carried(p, s) = $get(carried(p, s)) + rs.%Get("quantityShipped")
+	}
+	set c = ""
+	for {
+		set c = $order(parts(c))
+		quit:c=""
+		kill sorted, distance
+		set s = ""
+		for {
+			set s = $order(carried(c, s), 1, units)
+			quit:s=""
+			set w = way(s), promised = $listget(w, 2), to = $listget(w, 5)
+			set km = ..Km($listget(w, 4), $select(to = "":"", 1:$get(place(to))))
+			set distance(s) = km
+			// overdue first, then by promised date, the nearer one first
+			set sorted($select((promised '= "") && (promised < today):0, 1:1), +promised, $select(km = "":999999, 1:+km), s) = units
+		}
+		set shipments = [], k = ""
+		for {
+			set k = $order(sorted(k))
+			quit:k=""
+			set d = ""
+			for {
+				set d = $order(sorted(k, d))
+				quit:d=""
+				set far = ""
+				for {
+					set far = $order(sorted(k, d, far))
+					quit:far=""
+					set s = ""
+					for {
+						set s = $order(sorted(k, d, far, s), 1, units)
+						quit:s=""
+						set w = way(s), supplier = $listget(w, 1), promised = $listget(w, 2), eta = $listget(w, 3), km = distance(s)
+						set item = {"uid":(s), "short":($extract(s, 1, 8)), "supplierId":(supplier),
+							"supplierName":($select(supplier = "":"", 1:$get(names(supplier)))), "units":(+units),
+							"promised":($select(promised = "":"", 1:$zdate(promised, 3))), "eta":($select(eta = "":"", 1:$zdate(eta, 3))),
+							"daysOverdue":($select(k = 0:today - promised, 1:0))}
+						do item.%Set("overdue", (k = 0), "boolean")
+						do item.%Set("byShipDay", ((promised '= "") && (promised <= shipDay)), "boolean")
+						if km = "" {
+							do item.%Set("km", "", "null"), item.%Set("miles", "", "null")
+						} else {
+							set item.km = +$normalize(km, 0), item.miles = +$normalize(km / 1.609344, 0)
+						}
+						set item.earliest = $select(km = "":"", 1:$zdate(today + ((km * ..#ROADFACTOR) \ ..#TRUCKDAYKM), 3))
+						do shipments.%Push(item)
+					}
+				}
+			}
+		}
+		set list(c) = shipments
+	}
+}
+
 /// What ships if more units of a missing part are in the building by the next ship day: the answer for that
 /// day and for the ship days after it (<var>days</var> in all). There is no rule of its own: the orders,
 /// recipes, lots and the order of serving are those of <method>Packing</method>, allocated once without the
@@ -875,11 +899,17 @@ ClassMethod Packing(asOf As %String = "") As %DynamicObject
 /// served; "displaced" those that can be packed without the units and wait with them, because an older
 /// order gets its parts now and takes the last units of some part. "stillMissing" are the parts that
 /// stop the orders that wait with the units, the one that stops the most money first.</p>
+/// <p>"nextShortage": when all orders of the first day can ship with the units, the first later ship day on
+/// which orders wait, how many, and the part that stops them. When that is another part, "shipment" is the
+/// truck to ask about, picked as <method>Packing</method> orders them: the first one with the part that is
+/// overdue or promised by that day and can be here by then. "stillBlockedWithNext" are the orders that still
+/// wait when it arrives too; it counts from the first ship day on which it can be here.</p>
 /// {asOf, productId, name, packs, shipment: {uid, short, supplierId, supplierName, units, earliest} or null,
 /// days: [{shipDay, shipDayName, due, blocked, blockedValue, missing, packs, ships: [{orderId, customerId,
 /// customer, committedShipDate, units, value}], shipsValue, displaced: [the same], displacedValue,
-/// stillBlocked, stillBlockedValue, stillMissing: [{productId, name, missing}]}]}, or "" when no order due
-/// by the next ship day waits for the part, or the shipment does not carry it.
+/// stillBlocked, stillBlockedValue, stillMissing: [{productId, name, missing}], stillBlockedWithNext}],
+/// nextShortage: {shipDay, shipDayName, orders, productId, name, missing, shipment: {as in Packing} or null}
+/// or null}, or "" when no order due by the next ship day waits for the part, or the shipment does not carry it.
 ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %String = "", shipmentId As %String = "", days As %Integer = 5) As %DynamicObject
 {
 	set asOf = ##class(HRCT.AsOf).Date(asOf), shipDay(1) = ..ShipDay($zdateh(asOf, 3))
@@ -960,10 +990,55 @@ ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %St
 			"shipDay":($zdate(shipDay(d), 3)), "shipDayName":(..DayName(shipDay(d))), "due":(+order),
 			"blocked":(blocked), "blockedValue":(..Money(blockedValue)), "missing":($select(missing > 0:missing, 1:0)), "packs":(extra),
 			"ships":(ships), "shipsValue":(..Money(shipsValue)), "displaced":(displaced), "displacedValue":(..Money(displacedValue)),
-			"stillBlocked":(still), "stillBlockedValue":(..Money(stillValue)), "stillMissing":(stillMissing)
+			"stillBlocked":(still), "stillBlockedValue":(..Money(stillValue)), "stillMissing":(stillMissing), "stillBlockedWithNext":null
 		})
 	}
+	// the next shortage
+	do result.%Set("nextShortage", "", "null")
+	set first = result.days.%Get(0), next = ""
+	if ('first.packs) || first.stillBlocked quit result
+	for d = 2:1:days {
+		set day = result.days.%Get(d - 1)
+		if 'day.stillBlocked continue
+		set part = day.stillMissing.%Get(0)
+		set next = {"shipDay":(day.shipDay), "shipDayName":(day.shipDayName), "orders":(day.stillBlocked), "productId":(part.productId), "name":(part.name), "missing":(part.missing), "shipment":null}
+		quit
+	}
+	if '$isobject(next) quit result
+	set result.nextShortage = next
+	// the trucks of the first part are in Packing
+	if next.productId = productId quit result
+	set carry(next.productId) = ""
+	do ..Shipments(.carry, $zdateh(asOf, 3), $zdateh(next.shipDay, 3), .trucks)
+	set iter = trucks(next.productId).%GetIterator(), second = ""
+	while iter.%GetNext(.k, .ship) {
+		if ('ship.overdue) && ('ship.byShipDay) continue
+		if ship.earliest ] next.shipDay continue
+		set second = ship
+		quit
+	}
+	if '$isobject(second) quit result
+	set next.shipment = second
+	for d = 1:1:days {
+		set day = result.days.%Get(d - 1)
+		do ..Usable(.lots, shipDay(d), .usable)
+		do ..Queue(.due, .need, shipDay(d), .order)
+		set usable(productId) = $get(usable(productId)) + day.packs
+		if '(second.earliest ] day.shipDay) set usable(next.productId) = $get(usable(next.productId)) + second.units
+		do ..Allocate(.order, .need, .usable, .packed)
+		set still = 0
+		for i = 1:1:order { if '$data(packed(order(i))) set still = still + 1 }
+		set day.stillBlockedWithNext = still
+	}
 	quit result
+}
+
+/// The next shortage once there is enough of today's missing part: "nextShortage" of <method>WhatIf</method>
+/// for more units than all orders need. "" when nothing waits today, or nothing runs short after it.
+ClassMethod NextShortage(asOf As %String = "") As %DynamicObject
+{
+	set data = ..WhatIf(asOf, 999999)
+	quit $select($isobject(data):data.nextShortage, 1:"")
 }
 
 /// The parts that stop orders, from the <var>short</var> of <method>Allocate</method>: worth(part) = value of

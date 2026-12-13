@@ -293,6 +293,33 @@ def _allocate(orders, need, stock):
     return packed, short
 
 
+def trucks(as_of, part, by):
+    """The shipments on the way with a part: [{uid, supplierId, units, promised, eta, overdue, byShipDay, km,
+    earliest}], overdue first, then by promised date, the nearer one first; byShipDay: promised by that day."""
+    day = _date(as_of)
+    warehouse = {r['ID']: r['Coordinates'] for r in rows('locations.csv')}
+    on_the_way = {r['ID']: r for r in rows('supplyShipments.csv')
+                  if not (_time(r['DeliveryDate']) and _time(r['DeliveryDate']).date() <= day)}
+    carried = collections.Counter()
+    for line in rows('supplyShipmentLines.csv'):
+        if line['ShipmentId'] in on_the_way and line['ProductId'] == part:
+            carried[line['ShipmentId']] += float(line['Quantity'])
+    shipments = []
+    for uid, units in carried.items():
+        r = on_the_way[uid]
+        promised, eta = _day(r['CommittedDeliveryDate']), _day(r['ETA'])
+        here, there = r['LatestCoordinate'].strip(), warehouse.get(r['DestinationId'], '').strip()
+        km = _km(here, there) if here and there else None
+        drive = datetime.timedelta(days=int((km or 0) * ROAD_FACTOR / KM_PER_TRUCK_DAY))
+        shipments.append({'uid': uid, 'supplierId': r['SupplierId'], 'units': units,
+                          'promised': promised.isoformat() if promised else '',
+                          'eta': eta.isoformat() if eta else '',
+                          'overdue': bool(promised and promised < day),
+                          'byShipDay': bool(promised and promised <= by),
+                          'km': km, 'earliest': '' if km is None else (day + drive).isoformat()})
+    return sorted(shipments, key=lambda s: (not s['overdue'], s['promised'], float('inf') if s['km'] is None else s['km'], s['uid']))
+
+
 def packing(as_of):
     """Which store orders due by the ship day can be packed from usable stock, and which part stops
     the others: {shipDay, due, packable, blocked, packableValue, blockedValue, late, lateValue,
@@ -332,29 +359,9 @@ def packing(as_of):
     for c in blocking:
         more[c] += needed[c] - usable[c]
     shares, offers = late_shares(as_of), capacity()
-    warehouse = {r['ID']: r['Coordinates'] for r in rows('locations.csv')}
-    on_the_way = {r['ID']: r for r in rows('supplyShipments.csv')
-                  if not (_time(r['DeliveryDate']) and _time(r['DeliveryDate']).date() <= day)}
-    carried = collections.defaultdict(collections.Counter)
-    for line in rows('supplyShipmentLines.csv'):
-        if line['ShipmentId'] in on_the_way:
-            carried[line['ProductId']][line['ShipmentId']] += float(line['Quantity'])
     parts = []
     for c in blocking:
-        shipments = []
-        for uid, units in carried[c].items():
-            r = on_the_way[uid]
-            promised, eta = _day(r['CommittedDeliveryDate']), _day(r['ETA'])
-            here, there = r['LatestCoordinate'].strip(), warehouse.get(r['DestinationId'], '').strip()
-            km = _km(here, there) if here and there else None
-            drive = datetime.timedelta(days=int((km or 0) * ROAD_FACTOR / KM_PER_TRUCK_DAY))
-            shipments.append({'uid': uid, 'supplierId': r['SupplierId'], 'units': units,
-                              'promised': promised.isoformat() if promised else '',
-                              'eta': eta.isoformat() if eta else '',
-                              'overdue': bool(promised and promised < day),
-                              'byShipDay': bool(promised and promised <= ship),
-                              'km': km, 'earliest': '' if km is None else (day + drive).isoformat()})
-        shipments.sort(key=lambda s: (not s['overdue'], s['promised'], float('inf') if s['km'] is None else s['km'], s['uid']))
+        shipments = trucks(as_of, c, ship)
         missing = needed[c] - usable[c]
         overdue = {s['supplierId'] for s in shipments if s['overdue']}
         best, in_time = None, True
@@ -427,11 +434,11 @@ def open_orders():
     return _open_orders['list']
 
 
-def _waiting(ship, part=None, units=0):
-    """The orders due by a ship day that cannot be packed, with so many more units of one part:
+def _waiting(ship, more=None):
+    """The orders due by a ship day that cannot be packed, with more units of some parts ({part: units}):
     [(id, parts it is short of)] in the order they are served."""
     orders = [o for o in open_orders() if o[1] <= ship]
-    stock = collections.Counter({part: units} if part else {})
+    stock = collections.Counter(more or {})
     for p, quantity, expires in _open_orders['lots']:
         if (expires - ship).days > SHIP_WINDOW_DAYS:
             stock[p] += quantity
@@ -450,7 +457,10 @@ def what_if(as_of, packs=0, shipment=None, part=None, days=5):
     ship day: {part, packs, days: [{shipDay, due, blocked, blockedValue, missing, packs, ships, shipsValue,
     displaced, displacedValue, stillBlocked, stillBlockedValue, stillMissing}]}; ships and displaced are
     order ids in the order they are served, stillMissing is [(part, units)] for the orders that wait with
-    the units. The part: the one whose waiting orders are worth the most."""
+    the units. The part: the one whose waiting orders are worth the most. nextShortage, when the first day is
+    clear: the first later day on which orders wait, {shipDay, orders, productId, missing, shipment}; the
+    shipment is the truck with that part, if it is another one, that is overdue or promised by then and can be
+    here by then; stillBlockedWithNext is what waits on each day when it arrives too."""
     worth = {o: value for o, _, _, value in open_orders()}
     ship_days = _ship_days(as_of, days)
 
@@ -469,7 +479,7 @@ def what_if(as_of, packs=0, shipment=None, part=None, days=5):
     out = []
     for ship in ship_days:
         units = 0 if truck and truck['earliest'] > ship.isoformat() else packs
-        waiting = _waiting(ship, part, units)
+        waiting = _waiting(ship, {part: units})
         before, after = [o for o, _ in _waiting(ship)], [o for o, _ in waiting]
         ships, displaced = [o for o in before if o not in after], [o for o in after if o not in before]
         due = [o for o in open_orders() if o[1] <= ship]
@@ -484,7 +494,18 @@ def what_if(as_of, packs=0, shipment=None, part=None, days=5):
         for name, orders in (('blockedValue', before), ('shipsValue', ships), ('displacedValue', displaced), ('stillBlockedValue', after)):
             row[name] = round(sum(worth[o] for o in orders), 2)
         out.append(row)
-    return {'part': part, 'packs': packs, 'days': out}
+    follow, second = None, None
+    short = next((row for row in out if row['stillBlocked']), None) if out[0]['packs'] else None
+    if short and short is not out[0]:
+        p, missing = short['stillMissing'][0]
+        if p != part:
+            by = datetime.date.fromisoformat(short['shipDay'])
+            second = next((t for t in trucks(as_of, p, by) if (t['overdue'] or t['byShipDay']) and t['earliest'] <= short['shipDay']), None)
+        follow = {'shipDay': short['shipDay'], 'orders': short['stillBlocked'], 'productId': p, 'missing': missing, 'shipment': second}
+    for row, ship in zip(out, ship_days):
+        row['stillBlockedWithNext'] = None if not second else len(_waiting(
+            ship, {part: row['packs'], p: second['units'] if second['earliest'] <= row['shipDay'] else 0}))
+    return {'part': part, 'packs': packs, 'days': out, 'nextShortage': follow}
 
 
 # ---------------------------------------------------------------- the application's own dataset

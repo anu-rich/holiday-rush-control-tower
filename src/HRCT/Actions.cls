@@ -200,7 +200,8 @@ ClassMethod Options(packing As %DynamicObject) As %DynamicArray
 
 /// The what-if below the first sentence: <method>HRCT.Metrics.WhatIf</method>, with a "sentence" for every
 /// ship day and, in "next", the first later ship day on which orders wait although all of the first
-/// day's can ship. "" when <method>HRCT.Metrics.WhatIf</method> has no answer.
+/// day's can ship. nextShortage.sentence names the truck that brings the part missing then. "" when
+/// <method>HRCT.Metrics.WhatIf</method> has no answer.
 ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %String = "", shipmentId As %String = "", days As %Integer = 5) As %DynamicObject
 {
 	set data = ##class(HRCT.Metrics).WhatIf(asOf, packs, productId, shipmentId, days)
@@ -213,7 +214,33 @@ ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %St
 		set data.next = "Next shortage if nothing else arrives: by "_day.shipDayName_" "_..N(day.stillBlocked)_" "_..Plural(day.stillBlocked, "order")_" "_$select(day.stillBlocked = 1:"waits", 1:"wait")_" for "_..MissingParts(day.stillMissing)_"."
 	}
 	if clear && (data.next = "") && (data.days.%Size() > 1) set data.next = "Then no order due by "_last_" waits."
+	if $isobject(data.nextShortage) && $isobject(data.nextShortage.shipment) set data.nextShortage.sentence = ..NextTruck(data.nextShortage.shipment, data.asOf)
 	quit data
+}
+
+/// "The overdue truck from North Pole Confections with 310 is 3 km away: call them." for the shipment that
+/// brings the part of the next shortage.
+ClassMethod NextTruck(ship As %DynamicObject, asOf As %String) As %String
+{
+	set text = "The "_$select(ship.overdue:"overdue ", 1:"")_"truck from "_ship.supplierName_" with "_..N(ship.units)
+	if 'ship.overdue set text = text_", promised for "_..When(ship.promised, asOf)_","
+	quit text_$select(ship.km = "":" has not reported its position", 1:" is "_..N(ship.km)_" km away")_": call them."
+}
+
+/// The call about the next shortage, as a step of the call sheet: the shipment, and why the part it brings
+/// matters although no order due by the next ship day waits for it. <var>next</var> is the answer of
+/// <method>HRCT.Metrics.NextShortage</method>, <var>part</var> the name of today's missing part.
+ClassMethod NextStep(next As %DynamicObject, part As %String, asOf As %String) As %String
+{
+	set ship = next.shipment
+	set text = "Call "_ship.supplierName_" about shipment "_ship.short_": "_..N(ship.units)_" "_next.name_", promised for "_..When(ship.promised, asOf)
+	if ship.overdue {
+		set text = text_", "_ship.daysOverdue_" "_..Plural(ship.daysOverdue, "day")_" overdue"
+	} elseif ship.eta '= "" {
+		set text = text_", carrier's ETA "_..Short(ship.eta)
+	}
+	if ship.km '= "" set text = text_", last position "_..N(ship.km)_" km ("_..N(ship.miles)_" miles) from the warehouse"
+	quit text_". With enough "_part_" here, this part runs short next: by "_next.shipDayName_" "_..N(next.orders)_" store "_..Plural(next.orders, "order")_" "_$select(next.orders = 1:"waits", 1:"wait")_" for "_..N(next.missing)_"."
 }
 
 /// "10 of the 23 waiting orders ship by Monday, USD 545; 13 wait for 30 Candy Canes (12 ct)." for one ship
@@ -758,7 +785,7 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 		if s.id = supplierId set supplier = s
 	}
 	if '$isobject(supplier) quit ""
-	set period = ..Range(data.dueFrom, data.dueTo), steps = [], name = supplier.name
+	set period = ..Range(data.dueFrom, data.dueTo), steps = [], name = supplier.name, packing = ##class(HRCT.Metrics).Cached("Packing", asOf)
 	set share = $select(supplier.delivered:(supplier.late * 100) / supplier.delivered, 1:0)
 	set record = ..N(supplier.late)_" of "_..N(supplier.delivered)_" deliveries arrived more than "_data.lateHours_" h after the requested time ("_$fnumber(share, ",", 1)_" percent)."
 	set due = ..N(supplier.dueOrders)_" open purchase "_..Plural(supplier.dueOrders, "order")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_", "_..N(supplier.dueUnits)_" units)"
@@ -800,7 +827,7 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 	} elseif held {
 		do steps.%Push("Nothing else is due from "_name_" "_period_". "_record)
 	} elseif supplier.dueOrders {
-		do steps.%Push("No call needed: "_$fnumber(share, ",", 1)_" percent of "_name_"'s deliveries were late, under the "_(data.callShare * 100)_" percent threshold, and none of its overdue shipments holds up a store order. "_..N(supplier.dueOrders)_" "_..Plural(supplier.dueOrders, "order")_" "_$select(supplier.dueOrders = 1:"is", 1:"are")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_").")
+		do steps.%Push("No call needed: "_$fnumber(share, ",", 1)_" percent of its deliveries were late, under the "_(data.callShare * 100)_" percent threshold, and none of its overdue shipments holds up a store order due by "_packing.shipDayName_". "_..N(supplier.dueOrders)_" "_..Plural(supplier.dueOrders, "order")_" "_$select(supplier.dueOrders = 1:"is", 1:"are")_" due "_period_" (USD "_$fnumber(supplier.dueValue, ",", 0)_").")
 	} else {
 		do steps.%Push("Nothing is due from "_name_" "_period_". "_record)
 	}
@@ -826,7 +853,14 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 	set headline = $select(supplier.call:"Call "_name_" today", supplier.dueOrders:"No call needed", 1:"Nothing due")
 	set decision = {"headline":(headline), "steps":(steps)}
 	do decision.%Set("call", supplier.call, "boolean")
-	set sheet = {"asOf":(asOf), "dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "period":(period), "lateHours":(data.lateHours), "callShare":(data.callShare), "backupLeadDays":(data.backupLeadDays), "supplier":(supplier), "decision":(decision)}
+	set sheet = {"asOf":(asOf), "dueFrom":(data.dueFrom), "dueTo":(data.dueTo), "period":(period), "lateHours":(data.lateHours), "callShare":(data.callShare), "backupLeadDays":(data.backupLeadDays), "supplier":(supplier), "decision":(decision), "nextShortage":null}
+	// its truck brings the part that runs short next: the second call of the day
+	set next = ##class(HRCT.Metrics).NextShortage(asOf)
+	if $isobject(next) && $isobject(next.shipment) && (next.shipment.supplierId = supplierId) {
+		set next.headline = "Call "_name_" about the next shortage"
+		set next.step = ..NextStep(next, packing.parts.%Get(0).name, asOf)
+		set sheet.nextShortage = next
+	}
 	// the line's SCO issue, open or handled today
 	do ..OpenIssues(.issues)
 	set handled = ##class(HRCT.Data.Ack).Info("HRCTSuppliersToCall", supplierId, asOf)

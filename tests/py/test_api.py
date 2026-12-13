@@ -405,10 +405,21 @@ class WhatIfTest(unittest.TestCase):
                 self.assertEqual([o['orderId'] for o in day[name]], row[name], (where, row['shipDay'], name, 'in the order they are served'))
             self.assertEqual([(p['productId'], p['missing']) for p in day['stillMissing']], row['stillMissing'], (where, row['shipDay']))
             self.assertEqual(day['blocked'] - len(day['ships']) + len(day['displaced']), day['stillBlocked'], where)
+            self.assertEqual(day['stillBlockedWithNext'], row['stillBlockedWithNext'], (where, row['shipDay'], 'with the truck of the next shortage'))
+        follow, next_shortage = got['nextShortage'], want['nextShortage']
+        self.assertEqual(follow is None, next_shortage is None, where)
+        if follow:
+            for name in ('shipDay', 'orders', 'productId', 'missing'):
+                self.assertEqual(follow[name], next_shortage[name], (where, name))
+            self.assertEqual(follow['shipment'] is None, next_shortage['shipment'] is None, where)
+            if follow['shipment']:
+                for name in ('uid', 'supplierId', 'units', 'promised', 'eta', 'overdue', 'earliest'):
+                    self.assertEqual(follow['shipment'][name], next_shortage['shipment'][name], (where, name))
+                self.seen.add(as_of)
         return got
 
     def setUp(self):
-        self.seconds = []
+        self.seconds, self.seen = [], set()
 
     def tearDown(self):
         if self.seconds:
@@ -420,6 +431,34 @@ class WhatIfTest(unittest.TestCase):
             missing = int(oracle.what_if(as_of)['days'][0]['missing'])
             for packs in sorted({0, 1, missing // 2, missing - 1, missing, missing + 1, 440}):
                 self.check(as_of, 'packs=%d' % packs, oracle.what_if(as_of, packs))
+        self.assertEqual(self.seen, {'2026-12-10', ASOF, '2026-12-14'}, 'the dates on which another part runs short next and a truck brings it')
+
+    def test_two_calls(self):
+        """With the truck of the first sentence and the one of the next shortage no order waits on any of the
+        five ship days; the link of the second call leads to a call sheet that knows the truck."""
+        first = oracle.packing(ASOF)['parts'][0]['shipments'][0]
+        want = oracle.what_if(ASOF, shipment=first['uid'])
+        got = self.check(ASOF, 'shipment=' + first['uid'], want)
+        self.assertEqual([day['stillBlocked'] for day in got['days']], [0, 0, 0, 6, 12])
+        self.assertEqual([day['stillBlockedWithNext'] for day in got['days']], [0, 0, 0, 0, 0])
+        follow = got['nextShortage']
+        self.assertEqual(follow['sentence'], 'The overdue truck from North Pole Confections with 310 is 3 km away: call them.')
+        sheet = get('/suppliers/' + follow['shipment']['supplierId'])
+        self.assertEqual((sheet['nextShortage']['shipment']['uid'], sheet['nextShortage']['headline']),
+                         (follow['shipment']['uid'], 'Call North Pole Confections about the next shortage'))
+        self.assertEqual(sheet['nextShortage']['step'], 'Call North Pole Confections about shipment c7ebaac4: 310 Gingerbread Cookies (10 ct), promised for Dec 8, '
+                         '3 days overdue, last position 3 km (2 miles) from the warehouse. With enough Candy Canes (12 ct) here, this part runs '
+                         'short next: by Thursday 6 store orders wait for 15.')
+        # whatever arrives first, a truck named for the next shortage is on its supplier's call sheet, and on no other
+        for as_of in ('2026-12-10', ASOF, '2026-12-15', '2026-12-16'):
+            named = {s: get('/suppliers/%s?asOf=%s' % (s, as_of))['nextShortage'] for s in ('SUP-0001', 'SUP-0002', 'SUP-0003', 'SUP-0004', 'SUP-0005', 'SUP-0006')}
+            named = {s: n['shipment']['uid'] for s, n in named.items() if n}
+            wanted = {}
+            for packs in (50, 100, 300, 440, 999999):
+                follow = oracle.what_if(as_of, packs)['nextShortage']
+                if follow and follow['shipment']:
+                    wanted[follow['shipment']['supplierId']] = follow['shipment']['uid']
+            self.assertEqual(named, wanted, as_of)
 
     def test_every_truck_with_the_part(self):
         """The units of a truck count from the first ship day on which it can be here."""
