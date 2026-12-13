@@ -72,14 +72,14 @@ def expected(api):
 
     def instead(p):
         """who can step in for the trucks with this part: in time, too late for the ship day, or nobody"""
-        b = p["backup"]
+        b, part = p["backup"], p["name"].split(" (")[0]
         if not b:
-            return f"nobody else can deliver {p['name']}"
+            return f"nobody else can deliver {part}"
         if not b["inTime"]:
             d = date.fromisoformat(b["arrives"])
-            return f"{b['name']} can deliver {b['covers']:,} {p['name']}, but only on {d:%a}, {d.day} {d:%b}"
-        return f"{b['name']} can deliver {b['covers']:,} {p['name']} in {b['leadTimeDays']} days for USD {b['cost']:,.2f} (order by {b['orderByName']})"
-    resort = f"Last resort, if no truck will be here by {day}: {'; '.join(map(instead, parts))}." if parts else "No part is missing."
+            return f"{b['name']} can deliver {b['covers']:,} {part}, but only on {d:%a}, {d.day} {d:%b}"
+        return f"order {b['covers']:,} {part} from {b['name']} by {b['orderByName']}, USD {b['cost']:,.2f}"
+    resort = f"If no truck will be here by {day}: {'; '.join(map(instead, parts))}." if parts else "No part is missing."
     cannot = (f"{packing['blocked']} of {packing['due']} store orders cannot be packed: " + ", ".join(f"{p['missing']} {p['name']}" for p in parts) + " missing"
               if waiting else f"All {packing['due']} store orders can be packed")
     want = {
