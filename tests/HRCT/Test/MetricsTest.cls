@@ -90,15 +90,22 @@ Method TestPacking()
 	do $$$AssertEquals(part.shipments.%Get(1).units, 430)
 	do $$$AssertEquals(part.shipments.%Get(1).eta, "2026-12-13")
 	do $$$AssertEquals(part.shipments.%Get(1).km, 98)
+	do $$$AssertEquals(part.shipments.%Get(1).earliest, "2026-12-11", "98 km away: it can be here today")
+	do $$$AssertEquals(part.shipments.%Get(2).short, "cbe56f78", "Harvest Hollow's shipment, promised for today too")
+	do $$$AssertEquals(part.shipments.%Get(2).km, 3443)
+	do $$$AssertEquals(part.shipments.%Get(2).earliest, "2026-12-16", "3,443 km away: more than 5 days at 800 km of road a day")
 	do $$$AssertTrue(part.shipments.%Get(1).byShipDay)
 	do $$$AssertNotTrue(part.shipments.%Get(9).byShipDay, "the last one is promised after Monday")
 	do $$$AssertTrue(part.backup.inTime, "2 days from Friday is before Monday")
 	do $$$AssertEquals(part.backup.arrives, "2026-12-13")
+	do $$$AssertEquals(part.backup.orderBy, "2026-12-12", "the last day to order: 2 days before Monday")
+	do $$$AssertEquals(part.backup.orderByName, "Saturday")
 	set monday = ##class(HRCT.Metrics).Packing("2026-12-14").parts.%Get(0)
 	do $$$AssertEquals(monday.missing, 62, "on Monday, Dec 14")
 	do $$$AssertNotTrue(monday.backup.inTime, "nobody delivers by Tuesday")
 	do $$$AssertEquals(monday.backup.supplierId, "SUP-0001", "the earliest within 7 days")
 	do $$$AssertEquals(monday.backup.arrives, "2026-12-16")
+	do $$$AssertEquals(monday.backup.orderBy, "", "too late for Tuesday: no last day to order")
 	do $$$AssertEquals(monday.backup.cost, 163.68)
 	do $$$AssertEquals(part.backup.supplierId, "SUP-0001", "North Pole Confections can deliver before Monday")
 	do $$$AssertEquals(part.backup.covers, 50)
@@ -110,6 +117,10 @@ Method TestPacking()
 	do $$$AssertEquals(##class(HRCT.Metrics).Packing("2026-12-09").blocked, 0, "two days earlier nothing was short")
 	do $$$AssertEquals(##class(HRCT.Metrics).ShipDay($zdateh("2026-12-12", 3)), $zdateh("2026-12-14", 3), "Saturday: Monday")
 	do $$$AssertEquals(##class(HRCT.Metrics).ShipDay($zdateh("2026-12-14", 3)), $zdateh("2026-12-15", 3), "Monday: Tuesday")
+	for day = "2026-12-18", "2026-12-19", "2026-12-20" {
+		do $$$AssertEquals($zdate(##class(HRCT.Metrics).WorkingDay($zdateh(day, 3)), 3), "2026-12-18", day_": the last working day is Friday, Dec 18")
+	}
+	do $$$AssertEquals($zdate(##class(HRCT.Metrics).WorkingDay($zdateh("2026-12-21", 3)), 3), "2026-12-21", "a Monday is a working day")
 	do $$$AssertEquals($normalize(##class(HRCT.Metrics).Km("40.264070, -76.795410", "40.68280972232968,-76.4391533676685"), 1), 55.5)
 	do $$$AssertEquals(##class(HRCT.Metrics).Km("", "40.2,-76.7"), "")
 }
@@ -188,6 +199,12 @@ Method TestStock()
 	do $$$AssertEquals(data.shipToday.value, 19700.5)
 	do $$$AssertTrue(data.shipFirstLots.%Get(0).today)
 	do $$$AssertNotTrue(data.shipFirstLots.%Get(4).today)
+	do $$$AssertEquals(..LastDays(data.shipFirstLots), "Friday,Friday,Friday,Monday,Tuesday", "the last day of each lot: Dec 11, 14 and 15")
+	do $$$AssertEquals(data.shipFirstLots.%Get(4).lastDay, "2026-12-15")
+	// on Monday, Dec 14 the last days of twelve lots fall on Friday, Dec 18 or on the weekend after it
+	set monday = ##class(HRCT.Metrics).Stock("2026-12-14").shipFirstLots
+	do $$$AssertEquals(..LastDays(monday), "Monday,Tuesday,Friday,Friday,Friday,Friday,Friday,Friday,Friday,Friday,Friday,Friday,Friday,Friday")
+	do $$$AssertEquals(monday.%Get(13).lastDay, "2026-12-18")
 	do $$$AssertEquals(data.sensitive.units, 29382, "shippable cookies, candy and snacks")
 	do $$$AssertEquals(data.sensitive.value, 152221.25)
 }
@@ -238,6 +255,14 @@ Method TestOrderRisk()
 	do $$$AssertEquals(##class(HRCT.Metrics).OrderRisk("FullShip", $zdate(today, 3)_" 00:00:00"), "DueToday")
 	do $$$AssertEquals(##class(HRCT.Metrics).OrderRisk("Open", $zdate(today + 7, 3)_" 00:00:00"), "DueThisWeek")
 	do $$$AssertEquals(##class(HRCT.Metrics).OrderRisk("Open", $zdate(today + 8, 3)_" 00:00:00"), "Later")
+}
+
+/// The names of the lots' last days, separated by commas.
+ClassMethod LastDays(lots As %DynamicArray) As %String
+{
+	set names = "", iter = lots.%GetIterator()
+	while iter.%GetNext(.k, .lot) { set names = names_$select(k:",", 1:"")_lot.lastDayName }
+	quit names
 }
 
 ClassMethod Find(list As %DynamicArray, id As %String) As %DynamicObject

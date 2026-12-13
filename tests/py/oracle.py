@@ -19,9 +19,12 @@ Rules, for an as-of date D (calendar days, times compared as written in the file
   or none.
 - Trucks: every shipment on the way that carries a missing part, the overdue ones first, then by
   promised date, the nearer one first. Who can deliver instead: a supplier with spare capacity whose
-  lead time (calendar days) ends by the ship day; when there is none, the one with the shortest
-  lead time within 7 days, marked as too late.
-- Ship today: lots with 22 to 28 days left that have 21 or fewer left on the ship day.
+  lead time (calendar days) ends by the ship day, to be ordered by the ship day minus that lead time;
+  when there is none, the one with the shortest lead time within 7 days, marked as too late.
+- A truck covers 800 km of road a day, and the road is 1.2 times the straight line: the earliest day a
+  shipment can be here is D plus the whole days of that drive.
+- Ship today: lots with 22 to 28 days left that have 21 or fewer left on the ship day. The last day of
+  such a lot: the last working day with more than 21 days left; D when no working day is left.
 - A lot is in stock when its quantity is above 0. Days left = expiration date - D. Expired: 0 or
   fewer; too soon to ship: 1 to 21; ship first: 22 to 28 (it leaves the ship window within 7 days).
 - Unit cost of a part = purchase order line value / quantity; basket price = sales order line value
@@ -59,6 +62,8 @@ WINDOW_HOURS = 72
 MIN_HUMID_HOURS = 3
 SENSITIVE = ('Candy', 'Cookies', 'Snacks')
 SITE = 'LOC-WARE-001'
+KM_PER_TRUCK_DAY = 800
+ROAD_FACTOR = 1.2
 
 
 _downloaded = False
@@ -288,7 +293,8 @@ def packing(as_of):
     """Which store orders due by the ship day can be packed from usable stock, and which part stops
     the others: {shipDay, due, packable, blocked, packableValue, blockedValue, late, lateValue,
     latePackable, packableWithMissing, stores, parts: [{productId, usable, needed, missing, orders,
-    value, shipments: [{uid, supplierId, units, promised, overdue, km}], backup}], blockedOrders}."""
+    value, shipments: [{uid, supplierId, units, promised, eta, overdue, byShipDay, km, earliest}],
+    backup}], blockedOrders}."""
     day, ship = _date(as_of), ship_day(as_of)
     usable = collections.Counter()
     for r in rows('productInventory.csv'):
@@ -336,12 +342,14 @@ def packing(as_of):
             r = on_the_way[uid]
             promised, eta = _day(r['CommittedDeliveryDate']), _day(r['ETA'])
             here, there = r['LatestCoordinate'].strip(), warehouse.get(r['DestinationId'], '').strip()
+            km = _km(here, there) if here and there else None
+            drive = datetime.timedelta(days=int((km or 0) * ROAD_FACTOR / KM_PER_TRUCK_DAY))
             shipments.append({'uid': uid, 'supplierId': r['SupplierId'], 'units': units,
                               'promised': promised.isoformat() if promised else '',
                               'eta': eta.isoformat() if eta else '',
                               'overdue': bool(promised and promised < day),
                               'byShipDay': bool(promised and promised <= ship),
-                              'km': _km(here, there) if here and there else None})
+                              'km': km, 'earliest': '' if km is None else (day + drive).isoformat()})
         shipments.sort(key=lambda s: (not s['overdue'], s['promised'], float('inf') if s['km'] is None else s['km'], s['uid']))
         missing = needed[c] - usable[c]
         overdue = {s['supplierId'] for s in shipments if s['overdue']}
@@ -366,7 +374,8 @@ def packing(as_of):
             'backup': None if best is None else {'supplierId': best[1], 'covers': best[3], 'lead': best[2]['lead'],
                                                  'unitCost': best[2]['cost'], 'cost': round(best[3] * best[2]['cost'], 2),
                                                  'inTime': in_time,
-                                                 'arrives': (day + datetime.timedelta(days=int(best[2]['lead']))).isoformat()}})
+                                                 'arrives': (day + datetime.timedelta(days=int(best[2]['lead']))).isoformat(),
+                                                 'orderBy': (ship - datetime.timedelta(days=int(best[2]['lead']))).isoformat() if in_time else ''}})
     parts.sort(key=lambda p: (-p['value'], p['productId']))
     return {
         'shipDay': ship.isoformat(), 'due': len(orders), 'packable': len(packed), 'blocked': len(short),
@@ -485,6 +494,25 @@ def ship_today(as_of):
             out['value'] += float(r['Quantity']) * cost.get(r['ProductId'], 0)
             out['names'].append(info[r['ProductId']]['Name'])
     out['value'] = round(out['value'], 2)
+    return out
+
+
+def ship_first(as_of):
+    """The lots with 22 to 28 days left, the one that expires first first: [{name, units, lastDay}]. The
+    last day is found by walking through the week ahead."""
+    day, info = _date(as_of), products()
+    out = []
+    for r in sorted(rows('productInventory.csv'), key=lambda r: (r['ExpirationDate'], r['id'])):
+        if float(r['Quantity'] or 0) <= 0 or not r['ExpirationDate'].strip():
+            continue
+        expires, last = _day(r['ExpirationDate']), day
+        if not SHIP_WINDOW_DAYS < (expires - day).days <= SHIP_WINDOW_DAYS + SHIP_FIRST_DAYS:
+            continue
+        for ahead in range(1, SHIP_FIRST_DAYS + 1):
+            later = day + datetime.timedelta(days=ahead)
+            if later.weekday() < 5 and (expires - later).days > SHIP_WINDOW_DAYS:
+                last = later
+        out.append({'name': info[r['ProductId']]['Name'], 'units': float(r['Quantity']), 'lastDay': last.isoformat()})
     return out
 
 

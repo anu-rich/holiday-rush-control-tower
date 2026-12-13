@@ -54,6 +54,10 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(lead['SUP-0005'], 4, 'Omaha, NE')
         self.assertEqual(lead['SUP-0004'], 7, 'Fresno, CA')
 
+    def test_the_call_sheets_use_the_same_truck_speed(self):
+        """The earliest day a shipment can be here follows the rule of the lead times."""
+        self.assertEqual((oracle.ROAD_FACTOR, oracle.KM_PER_TRUCK_DAY), (generator.ROAD_FACTOR, generator.KM_PER_TRUCK_DAY))
+
     def test_check_mode(self):
         self.assertEqual(generator.main(['--check', '--contest', oracle.contest_folder()]), 0)
 

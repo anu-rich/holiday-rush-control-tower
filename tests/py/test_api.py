@@ -7,6 +7,7 @@ Expected numbers come from tests/py/oracle.py, which reads the contest CSV files
 Test classes run in name order; the ones that change state (Z...) run last.
 """
 import base64
+import datetime
 import json
 import math
 import os
@@ -68,6 +69,10 @@ def sco_issues(trigger):
 
 def tile(tiles, name):
     return next(t for t in tiles['tiles'] if t['id'] == name)
+
+
+def day_name(date):
+    return datetime.date.fromisoformat(date).strftime('%A')
 
 
 class ApplicationTest(unittest.TestCase):
@@ -316,8 +321,8 @@ class PackingTest(unittest.TestCase):
             self.assertEqual((got['usable'], got['needed'], got['missing'], got['orders']),
                              (part['usable'], part['needed'], part['missing'], part['orders']), where)
             self.assertAlmostEqual(got['value'], part['value'], places=2, msg=where)
-            self.assertEqual([(s['uid'], s['supplierId'], s['units'], s['promised'], s['eta'], s['overdue'], s['byShipDay']) for s in got['shipments']],
-                             [(s['uid'], s['supplierId'], s['units'], s['promised'], s['eta'], s['overdue'], s['byShipDay']) for s in part['shipments']], where)
+            self.assertEqual([(s['uid'], s['supplierId'], s['units'], s['promised'], s['eta'], s['overdue'], s['byShipDay'], s['earliest']) for s in got['shipments']],
+                             [(s['uid'], s['supplierId'], s['units'], s['promised'], s['eta'], s['overdue'], s['byShipDay'], s['earliest']) for s in part['shipments']], where)
             for mine, theirs in zip(got['shipments'], part['shipments']):
                 self.assertEqual(mine['km'], None if theirs['km'] is None else int(theirs['km'] + 0.5), (where, mine['uid']))
             if part['backup'] is None:
@@ -326,6 +331,8 @@ class PackingTest(unittest.TestCase):
                 self.assertEqual((got['backup']['supplierId'], got['backup']['covers'], got['backup']['leadTimeDays'], got['backup']['inTime'], got['backup']['arrives']),
                                  (part['backup']['supplierId'], part['backup']['covers'], part['backup']['lead'], part['backup']['inTime'], part['backup']['arrives']), where)
                 self.assertAlmostEqual(got['backup']['cost'], part['backup']['cost'], places=2, msg=where)
+                last_day = part['backup']['orderBy']
+                self.assertEqual((got['backup']['orderBy'], got['backup']['orderByName']), (last_day, day_name(last_day) if last_day else ''), (where, 'the last day to order'))
 
     def test_the_snapshot_day(self):
         body = get('/packing')
@@ -342,7 +349,7 @@ class PackingTest(unittest.TestCase):
                          ('North Pole Confections', 50, 2, 132))
 
     def test_other_days(self):
-        for as_of in ('2026-12-09', '2026-12-10', '2026-12-14', '2026-12-20'):
+        for as_of in ('2026-12-09', '2026-12-10', '2026-12-12', '2026-12-14', '2026-12-18', '2026-12-20', '2026-12-25'):
             self.check(as_of, get('/packing?asOf=' + as_of))
 
     def test_a_monday_when_nobody_is_in_time(self):
@@ -353,8 +360,8 @@ class PackingTest(unittest.TestCase):
         part = body['parts'][0]
         self.assertEqual((part['productId'], part['missing']), ('PART001', 62))
         backup = part['backup']
-        self.assertEqual((backup['name'], backup['covers'], backup['inTime'], backup['arrives'], backup['arrivesName'], backup['cost']),
-                         ('North Pole Confections', 62, False, '2026-12-16', 'Wednesday', 163.68))
+        self.assertEqual((backup['name'], backup['covers'], backup['inTime'], backup['arrives'], backup['arrivesName'], backup['cost'], backup['orderBy']),
+                         ('North Pole Confections', 62, False, '2026-12-16', 'Wednesday', 163.68, ''))
 
     def test_bad_date(self):
         status, _, _ = call('GET', API + '/packing?asOf=2026-13-01')

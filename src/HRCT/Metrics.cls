@@ -33,6 +33,12 @@ Parameter SENSITIVE = "Candy,Cookies,Snacks";
 /// A backup supplier must deliver within this many days, the window of the purchase orders due.
 Parameter BACKUPLEADDAYS = 7;
 
+/// Km of road a truck covers in a day, and km of road for every km of the straight line: the rule of the
+/// lead times in this application's own dataset (tools/generate_capacity.py).
+Parameter TRUCKDAYKM = 800;
+
+Parameter ROADFACTOR = 1.2;
+
 /// Seconds that a summary is reused within one process.
 Parameter MEMOSECONDS = 5;
 
@@ -192,8 +198,8 @@ $select(+whole = 0:0, 1:+$normalize((part * 100) / whole, 2))
 /// promisedOnTimePct, band, dueOrders, dueValue, dueUnits, items: [{productId, name, units, backup}],
 /// backupCalls: [{supplierId, name, units, parts, leadTimeDays, latePct, onTimePct,
 /// promisedOnTimePct, items}], noBackup: [{productId, name, units}], blocking: [{uid, short,
-/// productId, name, units, promised, daysOverdue, km, miles, orders, missing, value, shipDay,
-/// shipDayName, backup}], blockedOrders, carrying: [the same for its shipments with such a part
+/// productId, name, units, promised, daysOverdue, km, miles, orders, missing, value, eta, earliest,
+/// shipDay, shipDayName, backup}], blockedOrders, carrying: [the same for its shipments with such a part
 /// that are not overdue and promised by the ship day], callLate, call}]}. A supplier gets a call (call) when it
 /// was late against the requested date on CALLSHARE of its deliveries or more and has orders due
 /// (callLate), or when it has such an overdue shipment.
@@ -252,7 +258,7 @@ ClassMethod Suppliers(asOf As %String = "") As %DynamicObject
 			set hold = {"uid":(ship.uid), "short":(ship.short), "productId":(part.productId), "name":(part.name), "units":(ship.units),
 				"promised":(ship.promised), "daysOverdue":(ship.daysOverdue), "km":(ship.km), "miles":(ship.miles),
 				"orders":(part.orders), "missing":(part.missing), "value":(part.value),
-				"eta":(ship.eta), "shipDay":(packing.shipDay), "shipDayName":(packing.shipDayName), "backup":(part.backup)}
+				"eta":(ship.eta), "earliest":(ship.earliest), "shipDay":(packing.shipDay), "shipDayName":(packing.shipDayName), "backup":(part.backup)}
 			if ship.km = "" do hold.%Set("km", "", "null"), hold.%Set("miles", "", "null")
 			if '$isobject(part.backup) do hold.%Set("backup", "", "null")
 			set supplier = ship.supplierId
@@ -467,6 +473,20 @@ ClassMethod ShipDay(today As %Integer) As %Integer
 	quit day
 }
 
+/// The last working day up to a $HOROLOG day: for a Saturday or a Sunday, the Friday before it.
+ClassMethod WorkingDay(day As %Integer) As %Integer
+{
+	set weekday = $zdate(day, 10)
+	quit day - $select(weekday = 6:1, weekday = 0:2, 1:0)
+}
+
+/// The last day on which an order that takes <var>lead</var> days still arrives by the ship day, or ""
+/// when that day has passed (all days in $HOROLOG format; lead times are calendar days).
+ClassMethod OrderDay(shipDay As %Integer, lead As %Integer, today As %Integer) As %String [ CodeMode = expression ]
+{
+$select((shipDay - lead) < today:"", 1:shipDay - lead)
+}
+
 /// "Monday" for a $HOROLOG day.
 ClassMethod DayName(day As %Integer) As %String [ CodeMode = expression ]
 {
@@ -550,13 +570,16 @@ ClassMethod Allocate(ByRef order, ByRef need, ByRef stock, Output packed, Output
 /// the shipments on the way that carry it, overdue against the promised date first, with the
 /// distance from their last position to their destination; and the supplier that can deliver the
 /// missing units by the ship day (<method>Backup</method>, own dataset), leaving out the suppliers
-/// of the overdue shipments.</p>
+/// of the overdue shipments. "earliest" is the first day on which a shipment can be here at TRUCKDAYKM
+/// km of road a day, "" when its position is not known; "orderBy" the last day on which an order to the
+/// backup supplier still arrives by the ship day, "" when it is too late for that ("inTime" false).</p>
 /// {asOf, shipDay, shipDayName, shipWindowDays, due, dueValue, packable, packableValue, blocked,
 /// blockedValue, packableWithMissing, late: {orders, value, packable} (due orders past their
 /// committed ship date), stores, blockedFrom, blockedTo, parts: [{productId, name, usable, needed,
 /// missing, orders, value, shipments: [{uid, short, supplierId, supplierName, units, promised, eta,
-/// overdue, daysOverdue, km, miles}], backup}], blockedOrders: [{orderId, customerId, customer,
-/// committedShipDate, value, parts}]}.
+/// overdue, daysOverdue, byShipDay, km, miles, earliest}], backup: {what Backup returns, inTime,
+/// arrives, arrivesName, orderBy, orderByName, cost, onTimePct, promisedOnTimePct}}], blockedOrders:
+/// [{orderId, customerId, customer, committedShipDate, value, parts}]}.
 ClassMethod Packing(asOf As %String = "") As %DynamicObject
 {
 	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
@@ -751,6 +774,7 @@ ClassMethod Packing(asOf As %String = "") As %DynamicObject
 						} else {
 							set item.km = +$normalize(km, 0), item.miles = +$normalize(km / 1.609344, 0)
 						}
+						set item.earliest = $select(km = "":"", 1:$zdate(today + ((km * ..#ROADFACTOR) \ ..#TRUCKDAYKM), 3))
 						do shipments.%Push(item)
 						if (k = 0) && (supplier '= "") set excluded(supplier) = ""
 					}
@@ -769,6 +793,8 @@ ClassMethod Packing(asOf As %String = "") As %DynamicObject
 			do backup.%Set("inTime", inTime, "boolean")
 			set arrives = today + backup.leadTimeDays
 			set backup.arrives = $zdate(arrives, 3), backup.arrivesName = ..DayName(arrives)
+			set orderBy = ..OrderDay(shipDay, backup.leadTimeDays, today)
+			set backup.orderBy = $select(orderBy = "":"", 1:$zdate(orderBy, 3)), backup.orderByName = $select(orderBy = "":"", 1:..DayName(orderBy))
 			set backup.cost = ..Money(backup.covers * backup.unitCost)
 			set backup.onTimePct = ..Pct(1 - $get(share(backup.supplierId)), 1), backup.promisedOnTimePct = +$get(kept(backup.supplierId))
 			set part.backup = backup
@@ -898,7 +924,8 @@ ClassMethod SiteSupplierFact(facilityId As %String, field As %String) As %String
 /// totalValue, bands: {expired, window, shipFirst, later: {lots, units, value}}, windowPct,
 /// expiredPct, expiredLots: [...], shipFirstLots: [...], sensitive: {categories, lots, units, value},
 /// shipToday: {lots, units, value} (ship-first lots that no store takes on the next ship day; each
-/// ship-first lot says so in "today"), shipDay, shipDayName,
+/// ship-first lot says so in "today" and names its last day in "lastDay" and "lastDayName": the last
+/// working day on which it has more than the ship window left), shipDay, shipDayName,
 /// sites: {locationId: {expired..., window..., shipFirst...}}}. "window" = 1 to 21 days left (too
 /// soon to ship), "shipFirst" = 22 to 28 (leaves the window within 7 days), "later" = 29 or more.
 ClassMethod Stock(asOf As %String = "") As %DynamicObject
@@ -943,6 +970,9 @@ ClassMethod Stock(asOf As %String = "") As %DynamicObject
 				"units":(q), "value":(..Money(v)), "expirationDate":(rs.%Get("expirationDate")), "daysLeft":(left), "site":(site)}
 			if band = "shipFirst" {
 				do lot.%Set("today", (left <= lastCall), "boolean")
+				set lastDay = ..WorkingDay(day - window - 1)
+				if lastDay < today set lastDay = today
+				set lot.lastDay = $zdate(lastDay, 3), lot.lastDayName = ..DayName(lastDay)
 				if left <= lastCall set shipToday.lots = shipToday.lots + 1, shipToday.units = shipToday.units + q, shipToday.value = shipToday.value + v
 			}
 			do lists(band_"Lots").%Push(lot)
