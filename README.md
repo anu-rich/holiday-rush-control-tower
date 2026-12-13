@@ -78,7 +78,7 @@ python3 -m unittest discover -s tests/py -v
 
 The third command compares the API with [`tests/py/oracle.py`](tests/py/oracle.py), a separate program that computes the numbers from the contest's CSV files.
 
-More: [install, tests and troubleshooting](docs/INSTALL.md) · [architecture](docs/ARCHITECTURE.md) · [reference: REST API, IPM, licences](docs/REFERENCE.md)
+More: [install, tests and troubleshooting](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/INSTALL.md) · [architecture](docs/ARCHITECTURE.md) · [reference: REST API, IPM, licences](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md)
 
 ## Bonus table
 
