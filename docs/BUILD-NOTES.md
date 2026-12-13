@@ -10,6 +10,10 @@ This entry was written by AI coding agents (Claude, Anthropic) working for the r
   overdue truck settle everything. Packing the orders again for the next five ship days showed the shortage behind the first
   one: all 23 orders ship by Monday, and by Thursday 6 wait for Gingerbread Cookies. Version 1.3 says both and names the
   second truck, overdue and 3 km away. With both, no order due by Friday waits.
+- **The link to that second truck led to "No call needed".** Its supplier is on time with 94 % of its deliveries, so its call
+  sheet, SCO and Power BI knew no reason to call: the mistake of the first version again. The rule got a third reason, the
+  truck with the part that runs short next, in the one method that all of them read; the second call is now a line and an SCO
+  issue like the first.
 - **SCO raises an issue KPI's issue only once per record.** Once it is closed, the record never gets a new one, even when the
   condition comes back. The application raises a follow-up issue of the same shape through SCO's Data API, and SCO's task then
   keeps it open or closes it like its own.

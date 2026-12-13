@@ -49,16 +49,18 @@ of that weekend (see [the as-of date](REFERENCE.md#the-as-of-date) for other dat
       87 are with UPS (36), DHL (26) and FedEx (25), 70 past the carrier's ETA.
    3. **Call Cocoa Ridge Chocolatiers**, about that truck. Its record is good (10.5 % late); the call is
       for the candy canes.
-   4. Call Golden Oven Bakery, and ask about its truck with the candy canes too: 106 of 292 deliveries
+   4. **Call North Pole Confections**, about the truck of the next shortage: `c7ebaac4` with 310 Gingerbread
+      Cookies, 3 days overdue, 3 km away. Its record is better still (5.6 % late); the call is for Thursday.
+   5. Call Golden Oven Bakery, and ask about its truck with the candy canes too: 106 of 292 deliveries
       late (36.3 %), 18 purchase orders due Dec 12-18 (USD 56,785). If they cannot confirm: North Pole
       Confections can cover 3,220 units, Ribbon & Box Packaging 3,110.
-   5. Call Prairie Crunch Snacks: 108 of 267 late (40.4 %), 17 orders due (USD 54,180).
-   6. Damp air for 19 h, 17 of them in a row from Monday 01:00: move cookies, candy and snacks away from
+   6. Call Prairie Crunch Snacks: 108 of 267 late (40.4 %), 17 orders due (USD 54,180).
+   7. Damp air for 19 h, 17 of them in a row from Monday 01:00: move cookies, candy and snacks away from
       the dock doors.
-   7. Ship 3 lots today and 2 more by Tuesday; pull 8 expired lots. The three (USD 19,701) have their last
+   8. Ship 3 lots today and 2 more by Tuesday; pull 8 expired lots. The three (USD 19,701) have their last
       day today: on Monday no store takes them. USD 369,162 of stock can no longer go to stores: expired,
       or too close to expiry.
-   8. Raise the demand plan for Fireside Snack Box: 63 units are booked for the next 28 days, the plan has 42.
+   9. Raise the demand plan for Fireside Snack Box: 63 units are booked for the next 28 days, the plan has 42.
 5. **Decide whom to call.** "Call them first" in the first lines, and "Open the supplier call" on line 1, open the
    Streamlit page for Cocoa Ridge (http://localhost:8501/?supplier=SUP-0003); "call them" under the "what if" opens it
    for North Pole Confections, whose truck brings the part that runs short next. From IRIS BI, through its REST API: the
@@ -68,8 +70,8 @@ of that weekend (see [the as-of date](REFERENCE.md#the-as-of-date) for other dat
 
    ![The supplier call in Streamlit](streamlit-supplier-call.png)
 6. **Act and close.** Sam writes what was agreed in the note box and closes the SCO issue with it. SCO
-   keeps the note as the issue's resolution; the line moves to "Handled today". (In the online demo it opens again
-   after 10 minutes.)
+   keeps the note as the issue's resolution; the line moves to "Handled today". Each of the two calls has its own
+   issue. (In the online demo a closed line opens again after 10 minutes.)
 7. **Check a number, go deeper.** Each figure and line links to [how it is computed](../web/how.html); each
    tile shows an SCO Business KPI on the same data, for example `HRCTSupplierLatePromisedPct` = 41 % (673
    of 1,667; SCO rounds percentages up). The IRIS BI dashboard breaks the cubes down by supplier, product,
@@ -80,6 +82,6 @@ of that weekend (see [the as-of date](REFERENCE.md#the-as-of-date) for other dat
 ## Two sister entries
 
 [FEFO Picker](https://github.com/anu-rich/sco-fefo-picker) goes deep into expiring stock, from the shelf to the
-truck at the dock; [Humidity Guard](https://github.com/anu-rich/sco-humidity-guard) into damp nights. Lines 7 and 6 of
+truck at the dock; [Humidity Guard](https://github.com/anu-rich/sco-humidity-guard) into damp nights. Lines 8 and 7 of
 the list link to their online demos. Each installs on its own; they use the same port and an empty SCO instance, so
 run one at a time.
