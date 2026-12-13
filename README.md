@@ -9,11 +9,11 @@ Control Tower names the two calls that save the week: an overdue truck with 440 
 [Install](#install) · [Bonus table](#bonus-table) ·
 [![CI](https://github.com/anu-rich/holiday-rush-control-tower/actions/workflows/ci.yml/badge.svg)](https://github.com/anu-rich/holiday-rush-control-tower/actions/workflows/ci.yml)
 
-![Sam's page: what stops today's orders, the two calls that save the week, five figures, and the list for today](docs/control-tower.png)
+![Sam's page: what stops today's orders, the two calls that save the week, five figures, and the list for today](https://github.com/anu-rich/holiday-rush-control-tower/raw/main/docs/control-tower.png)
 
 Sam is CrunchCo's warehouse manager. The page runs on InterSystems Supply Chain Orchestrator (SCO); every line of its list is an SCO issue.
 
-**This entry was written by AI coding agents (Claude, Anthropic) working for the repository owner: the code, the tests, the texts, the pictures and the video.** [How it was built](docs/BUILD-NOTES.md)
+**This entry was written by AI coding agents (Claude, Anthropic) working for the repository owner: the code, the tests, the texts, the pictures and the video.** [How it was built](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/BUILD-NOTES.md)
 
 ## Sam's Monday in 5 minutes
 
@@ -29,17 +29,17 @@ Use the [online demo](https://holiday-rush.developer.iris-cloud.app/). The data 
    - Store orders due to ship by Monday: **23** of 140 cannot be packed (117 can).
    - Revenue of store orders to date: **USD 361,968**.
    - Damp air: **19** damp hours by Monday evening, 17 of them in a row from Monday, 01:00.
-6. **Read "Today", top down**: 82 late store orders to pack, two more suppliers to call, soft goods to move away from the dock doors, three lots to ship today. [The full walk-through](docs/TOUR.md) has every line.
+6. **Read "Today", top down**: 82 late store orders to pack, two more suppliers to call, soft goods to move away from the dock doors, three lots to ship today. [The full walk-through](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/TOUR.md) has every line.
 7. **Press "How this is computed"** under any figure.
 
 ## The contest's four tasks
 
 | Task | What Sam gets | See |
 |---|---|---|
-| 1. Late suppliers | the overdue truck that stops orders, what ships if it arrives, what runs short next and which truck brings it, whom to call, who can deliver instead; on-time rate against the promised and the requested date | [`HRCT.Metrics`](src/HRCT/Metrics.cls) |
+| 1. Late suppliers | the overdue truck that stops orders, what ships if it arrives, what runs short next and which truck brings it, whom to call, who can deliver instead; on-time rate against the promised and the requested date | [`HRCT.Metrics`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/src/HRCT/Metrics.cls) |
 | 2. Expiring stock | which lots to ship first, by which day, and which to pull; an API for the next lot to pick | [REST API](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md#rest-api) |
-| 3. Damp air | the damp hours of the weekend and the goods at risk; one issue per damp spell | [`HRCT.Weather.Service`](src/HRCT/Weather/Service.cls) |
-| 4. One screen | this page, and an IRIS BI dashboard that also runs in Streamlit | [Streamlit](docs/STREAMLIT.md) |
+| 3. Damp air | the damp hours of the weekend and the goods at risk; one issue per damp spell | [`HRCT.Weather.Service`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/src/HRCT/Weather/Service.cls) |
+| 4. One screen | this page, and an IRIS BI dashboard that also runs in Streamlit | [Streamlit](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/STREAMLIT.md) |
 
 Two sister entries go deeper, and the page links to their demos: [FEFO Picker](https://github.com/anu-rich/sco-fefo-picker) into expiring stock, [Humidity Guard](https://github.com/anu-rich/sco-humidity-guard) into damp nights.
 
@@ -76,9 +76,9 @@ python3 -m unittest discover -s tests/py -v
 ```
 <!-- /ci:test -->
 
-The third command compares the API with [`tests/py/oracle.py`](tests/py/oracle.py), a separate program that computes the numbers from the contest's CSV files.
+The third command compares the API with [`tests/py/oracle.py`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/tests/py/oracle.py), a separate program that computes the numbers from the contest's CSV files.
 
-More: [install, tests and troubleshooting](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/INSTALL.md) · [architecture](docs/ARCHITECTURE.md) · [reference: REST API, IPM, licences](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md)
+More: [install, tests and troubleshooting](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/INSTALL.md) · [architecture](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/ARCHITECTURE.md) · [reference: REST API, IPM, licences](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md)
 
 ## Bonus table
 
@@ -88,13 +88,13 @@ and *Proof* says where to see it.
 
 | Bonus Title | Proof | Added |
 |---|---|:---:|
-| Build Your Own Dataset | `data/capacity/productionCapacity.csv` in SCO's `ProductionCapacity` object, generated by `tools/generate_capacity.py`; see [Own dataset](data/capacity/README.md) | + |
-| Business Intelligence Visualization | [`powerbi/`](powerbi/README.md): an interactive Power BI report on SCO's data, read through SCO's and this application's REST APIs; [`Control Tower.pbix`](powerbi/Control%20Tower.pbix) opens with a double click, the data is inside; see [Power BI report](powerbi/README.md) | + |
+| Build Your Own Dataset | `data/capacity/productionCapacity.csv` in SCO's `ProductionCapacity` object, generated by `tools/generate_capacity.py`; see [Own dataset](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/data/capacity/README.md) | + |
+| Business Intelligence Visualization | [`powerbi/`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/powerbi/README.md): an interactive Power BI report on SCO's data, read through SCO's and this application's REST APIs; [`Control Tower.pbix`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/powerbi/Control%20Tower.pbix) opens with a double click, the data is inside; see [Power BI report](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/powerbi/README.md) | + |
 | Embedded Python | `HRCT.Weather.Forecast.Fetch` (the weather sources), `python/hrct_fetch.py` through `HRCT.Data.Loader.Fetch` (dataset download and SHA-256 check), `python/hrct_dataset.py` (dataset mapping) | + |
 | Docker Container Usage | `docker-compose.yml`, `Dockerfile`, `docker/`, `streamlit/Dockerfile`; the commands are in [Install](#install), and [Sam's Monday in 5 minutes](#sams-monday-in-5-minutes) walks through a warehouse task | + |
 | IPM Package Deployment | `zpm "install holiday-rush-control-tower"` from the community IPM registry, then `do ##class(HRCT.Setup).AfterStart()`; version 1.3.0 was installed from the registry into a fresh SCO container and checked by the `ipm-registry` workflow ([run 49108820358](https://github.com/anu-rich/holiday-rush-control-tower/actions/runs/49108820358)); see [IPM](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md#ipm) | + |
 | Online Demo | https://holiday-rush.developer.iris-cloud.app/ on InterSystems Developer Cloud, no login: Sam's page, the supplier call in Streamlit and the IRIS BI dashboard drawn live in Streamlit; closing a line with a note works, and the line opens again by itself after 10 minutes | + |
-| Implement an InterSystems Community Idea | [DPI-I-710 Run IRIS BI from Streamlit](https://ideas.intersystems.com/ideas/DPI-I-710): `streamlit/`, http://localhost:8501/; see [Community Idea](docs/STREAMLIT.md) | + |
+| Implement an InterSystems Community Idea | [DPI-I-710 Run IRIS BI from Streamlit](https://ideas.intersystems.com/ideas/DPI-I-710): `streamlit/`, http://localhost:8501/; see [Community Idea](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/STREAMLIT.md) | + |
 | Find a Bug in Supply Chain Orchestrator | reported for this entry, each with steps to reproduce: first, [sco-bug-reports#39](https://github.com/intersystems-community/sco-bug-reports/issues/39) (one issue KPI on a cube without a listing makes SC_MasterTask fail on every run); second, [sco-bug-reports#46](https://github.com/intersystems-community/sco-bug-reports/issues/46) (an in-transit supply shipment past its committed time stays OnTime in SupplyShipmentCube) | + |
 | Complete the Survey | the contest's participant questionnaire, answered for this project on 2026-12-09 | + |
 | First Article on Developer Community |  |  |
@@ -105,15 +105,15 @@ Total: 26 points (Build Your Own Dataset 3, Business Intelligence Visualization 
 
 ## Limits and invented data
 
-- **The backup suppliers are invented.** The contest data does not say who else could deliver a part. This entry adds 66 records of spare capacity, lead time and price, made by [`tools/generate_capacity.py`](tools/generate_capacity.py) with fixed rules and a seeded random generator. No supplier confirmed anything. "North Pole Confections, 50 in 2 days for USD 132" comes from this file.
+- **The backup suppliers are invented.** The contest data does not say who else could deliver a part. This entry adds 66 records of spare capacity, lead time and price, made by [`tools/generate_capacity.py`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/tools/generate_capacity.py) with fixed rules and a seeded random generator. No supplier confirmed anything. "North Pole Confections, 50 in 2 days for USD 132" comes from this file.
 - **The rest is the contest's data**, which is fictional too, and the recorded weather of that weekend from Open-Meteo.
 - **One date.** Everything is computed for 2026-12-11; another date can be replayed. The five ship days of the "what if" count the stock in the building today and the trucks named, and nothing else that arrives or leaves.
 - **SCO rounds percentage KPIs up.** The tile says 59.6 % kept the promise; SCO's KPI next to it says 41 % late (673 of 1,667).
 - **Streamlit draws pivot-table and KPI widgets only.** Meters, scorecards and maps appear as tables. It only reads IRIS BI, with one account.
 - **Not tested on a machine with more than 20 CPU cores**, where the Community Edition's licence may stop IRIS from starting.
 - **The video has captions and no voice**, and shows version 1.2.0, without the "what if". A script records it from the running application.
-- **Version 1 answered the wrong question.** It ranked lines by money and said "No call needed" for the supplier whose overdue truck carried the missing candy canes. This and what went wrong with SCO is in [the build notes](docs/BUILD-NOTES.md).
+- **Version 1 answered the wrong question.** It ranked lines by money and said "No call needed" for the supplier whose overdue truck carried the missing candy canes. This and what went wrong with SCO is in [the build notes](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/BUILD-NOTES.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The contest dataset, downloaded at setup, keeps its own MIT licence. Other sources and their licences: [docs/REFERENCE.md](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md#data-sources-and-licences).
+MIT, see [LICENSE](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/LICENSE). The contest dataset, downloaded at setup, keeps its own MIT licence. Other sources and their licences: [docs/REFERENCE.md](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md#data-sources-and-licences).

@@ -96,7 +96,11 @@ class SameTextTest(unittest.TestCase):
 
 
 class LinkTest(unittest.TestCase):
-    """The README is short and points to docs/: its links, and those of the documents, lead somewhere."""
+    """The README is short and points to docs/: its links, and those of the documents, lead somewhere. Open Exchange shows a copy of
+    the README and puts the address of the repository before every relative link, as plain text, wherever the same words stand:
+    the README has only full links; they are checked here against the files of this copy."""
+
+    OURS = re.compile(r'https://github\.com/anu-rich/holiday-rush-control-tower/(?:blob|raw)/main/')
 
     FILES = ['README.md', 'powerbi/README.md', 'data/capacity/README.md', 'data/contest/README.md'] + sorted(
         'docs/' + os.path.basename(path) for path in glob.glob(os.path.join(ROOT, 'docs', '*.md')))
@@ -113,10 +117,13 @@ class LinkTest(unittest.TestCase):
         for name in self.FILES:
             text = re.sub(r'```.*?```', '', read(*name.split('/')), flags=re.S)
             for link in re.findall(r'\]\(([^)\s]+)\)', text):
-                if re.match(r'[a-z]+:', link):
+                if name == 'README.md':
+                    self.assertRegex(link, r'^(https?://|#)', 'README.md: write it in full, or Open Exchange breaks it')
+                ours = self.OURS.match(link)
+                if re.match(r'[a-z]+:', link) and not ours:
                     continue
-                path, _, anchor = urllib.parse.unquote(link).partition('#')
-                target = os.path.normpath(os.path.join(os.path.dirname(name), path)).replace(os.sep, '/') if path else name
+                path, _, anchor = urllib.parse.unquote(self.OURS.sub('', link)).partition('#')
+                target = os.path.normpath(os.path.join('' if ours else os.path.dirname(name), path)).replace(os.sep, '/') if path else name
                 self.assertTrue(os.path.exists(os.path.join(ROOT, target)), '%s: no file %s' % (name, link))
                 if anchor:
                     self.assertIn(anchor, self.anchors(target), '%s: no heading %s' % (name, link))
