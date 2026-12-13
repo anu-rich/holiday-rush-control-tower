@@ -22,11 +22,13 @@ of that weekend (see [the as-of date](REFERENCE.md#the-as-of-date) for other dat
    | 20 | 10 of the 23, USD 545 | 13, 18, 22, 35, 41 |
    | 50, North Pole Confections | all 23, USD 1,975 | 0, 5, 9, 22, 28 |
    | 440, the Cocoa Ridge truck | all 23, USD 1,975 | 0, 0, 0, 6, 12 |
+   | 440, and the truck with 310 Gingerbread Cookies | all 23, USD 1,975 | 0, 0, 0, 0, 0 |
 
-   Buying 50 saves Monday only. The truck saves the week as far as candy canes go: on Thursday the next part runs
-   short, 6 orders wait for 15 Gingerbread Cookies. 1,200 of them are due from Golden Oven Bakery in the next 7 days; the
-   line links to that call. Orders are packed oldest first, so a few packs can also push an order back: with 10
-   packs, 5 orders ship and 1 that could ship before now waits. The page says so and lists it.
+   Buying 50 saves Monday only. The Cocoa Ridge truck is enough until Wednesday; by Thursday the next part runs short,
+   and 6 orders wait for 15 Gingerbread Cookies. The truck that brings them is named like the first one, overdue ones
+   first: North Pole Confections, shipment `c7ebaac4` with 310, promised for Dec 8, 3 km away. That is the second call.
+   With both trucks no order due by Friday waits. Orders are packed oldest first, so a few packs can also push an
+   order back: with 10 packs, 5 orders ship and 1 that could ship before now waits. The page says so and lists it.
 3. **Five figures** answer "how are we doing?":
    - supplier deliveries that kept the promised date: **59.6 %** (994 of 1,667). Against the date CrunchCo
      asked for it is 82.8 %, and there two suppliers stand out: Prairie Crunch Snacks (40.4 % late) and
@@ -58,7 +60,8 @@ of that weekend (see [the as-of date](REFERENCE.md#the-as-of-date) for other dat
       or too close to expiry.
    8. Raise the demand plan for Fireside Snack Box: 63 units are booked for the next 28 days, the plan has 42.
 5. **Decide whom to call.** "Call them first" in the first lines, and "Open the supplier call" on line 1, open the
-   Streamlit page for Cocoa Ridge (http://localhost:8501/?supplier=SUP-0003). From IRIS BI, through its REST API: the
+   Streamlit page for Cocoa Ridge (http://localhost:8501/?supplier=SUP-0003); "call them" under the "what if" opens it
+   for North Pole Confections, whose truck brings the part that runs short next. From IRIS BI, through its REST API: the
    deliveries by arrival day, the orders due by part, and who can cover each part (spare capacity, lead time, price,
    late share). The overdue shipment and the calls in order, with each backup's record against both
    dates, come from the application's own API. The page for Golden Oven Bakery shows its truck the same way.

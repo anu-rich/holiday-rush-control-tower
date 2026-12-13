@@ -46,8 +46,9 @@ Project layout, the classes, the as-of date, the REST API and IPM: [REFERENCE.md
   all parts or none. The answer names the part, the trucks and the replacement; SCO holds one issue for the part.
 - **What ships if more arrive, and what runs short next.** `HRCT.Metrics.WhatIf` has no rule of its own: it packs the
   same orders from the same lots once without and once with the units, for the next five ship days, and compares. So it
-  finds the shortage behind the shortage (15 Gingerbread Cookies on Thursday once the candy canes are in) and the orders
-  that an older order pushes back. An answer takes well under a second; the data are read once for all five days.
+  finds the shortage behind the shortage (15 Gingerbread Cookies on Thursday once the candy canes are in), the truck that
+  ends it, and the orders that an older order pushes back. An answer takes well under a second; the stock and the orders
+  are read once for all five days.
 - **Every line is one SCO issue.** Five Business KPIs with issue generation run on small IRIS BI cubes
   whose facts are the things to act on: parts and baskets (`HRCTBasketPlan`), suppliers
   (`HRCTSupplierRisk`) and the warehouse (`HRCTSiteRisk`). SCO's per-minute task raises an issue when a

@@ -1,6 +1,5 @@
 """What the README, the documents and the pages say: the same thing in every file, the figures of the opening
 from the contest files, and no dead link. No IRIS needed."""
-import datetime
 import glob
 import html
 import json
@@ -24,24 +23,24 @@ class SameTextTest(unittest.TestCase):
 
     def test_the_opening_sentence(self):
         """The README and the cover picture tell the same story under the first sentence."""
-        cover = html.unescape(re.search(r'<p>(A truck .*?)</p>', read('.github', 'scripts', 'screenshots.py')).group(1))
+        cover = html.unescape(re.search(r'<p>(Control Tower names .*?)</p>', read('.github', 'scripts', 'screenshots.py')).group(1))
         self.assertIn('\n' + cover + '\n', read('README.md'))
 
     def test_the_figures_of_the_opening(self):
-        """The two sentences under the README's title, counted again from the contest files."""
-        part = oracle.packing('2026-12-11')['parts'][0]
-        packing, truck = oracle.packing('2026-12-11'), part['shipments'][0]
-        days = oracle.what_if('2026-12-11', shipment=truck['uid'])['days']
-        short = next(day for day in days if day['stillBlocked'])
-        (name, units), = [(oracle.products()[p]['Name'], n) for p, n in short['stillMissing']]
-        self.assertEqual((days[0]['stillBlocked'], truck['overdue'], name), (0, True, 'Gingerbread Cookies (10 ct)'))
+        """The two calls and the five days under the README's title, counted again from the contest files."""
+        packing = oracle.packing('2026-12-11')
+        first = packing['parts'][0]['shipments'][0]
+        answer = oracle.what_if('2026-12-11', shipment=first['uid'])
+        second = answer['nextShortage']['shipment']
+        self.assertEqual((first['overdue'], second['overdue'], oracle.products()[answer['nextShortage']['productId']]['Name']),
+                         (True, True, 'Gingerbread Cookies (10 ct)'))
         opening = ' '.join(read('README.md').split('\n')[2:4])
         for text in ('%d of the %d store orders due to ship by Monday cannot be packed' % (packing['blocked'], packing['due']),
-                     '%d packs of candy canes are missing' % part['missing'],
-                     'A truck with %d packs is overdue and %d km away' % (truck['units'], round(truck['km'])),
-                     'all %d ship by Monday' % len(days[0]['ships']),
-                     'by %s, unless more arrives, the next part runs short' % datetime.date.fromisoformat(short['shipDay']).strftime('%A'),
-                     '%d orders wait for %d packs of gingerbread cookies' % (short['stillBlocked'], units)):
+                     '%d packs of candy canes are missing' % packing['parts'][0]['missing'],
+                     'an overdue truck with %d packs is %d km away' % (first['units'], round(first['km'])),
+                     'another one with %d packs of gingerbread cookies, the next part to run short, is %d km away' % (second['units'], round(second['km'])),
+                     'If both arrive, %s orders wait on the next five ship days instead of %s.' % tuple(
+                         ', '.join(str(day[name]) for day in answer['days']) for name in ('stillBlockedWithNext', 'blocked'))):
             self.assertIn(text, opening)
 
     def test_the_figures_of_the_what_if(self):
@@ -50,7 +49,13 @@ class SameTextTest(unittest.TestCase):
             days = oracle.what_if('2026-12-11', packs=packs)['days']
             return len(days[0]['ships']), '{:,.0f}'.format(days[0]['shipsValue']), [day['stillBlocked'] for day in days], days[0]['blocked']
         rows = re.findall(r'^ *\| (none|\d+)[^|]*\| ([^|]+) \| ([\d, ]+) \|$', read('docs', 'TOUR.md'), re.M)
-        self.assertEqual([row[0] for row in rows], ['none', '20', '50', '440'])
+        self.assertEqual([row[0] for row in rows], ['none', '20', '50', '440', '440'])
+        both = oracle.what_if('2026-12-11', packs=440)
+        self.assertEqual(rows.pop()[2], ', '.join(str(day['stillBlockedWithNext']) for day in both['days']), 'with both trucks')
+        self.assertIn('and the truck with %d Gingerbread Cookies' % both['nextShortage']['shipment']['units'], read('docs', 'TOUR.md'))
+        truck = both['nextShortage']['shipment']
+        self.assertIn('The overdue truck that brings them is named too: %s, %d, %d km away. With both, the last row of the table reads 0, 0, 0, 0, 0.' % (
+            next(s['Name'] for s in oracle.rows('suppliers.csv') if s['ID'] == truck['supplierId']), truck['units'], round(truck['km'])), read('README.md'))
         for packs, ships, waiting in rows:
             count, value, still, blocked = of(0 if packs == 'none' else int(packs))
             self.assertEqual([int(n) for n in waiting.split(', ')], still, packs)

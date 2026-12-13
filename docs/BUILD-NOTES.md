@@ -8,7 +8,8 @@ This entry was written by AI coding agents (Claude, Anthropic) working for the r
   whose overdue truck carried the missing candy canes. Version 1.2 computes which orders can be packed and starts the list there.
 - **The truck does not save the week.** The first plan for the "what if" took it for granted that the 440 candy canes of the
   overdue truck settle everything. Packing the orders again for the next five ship days showed the shortage behind the first
-  one: all 23 orders ship by Monday, and by Thursday 6 wait for Gingerbread Cookies. Version 1.3 says both.
+  one: all 23 orders ship by Monday, and by Thursday 6 wait for Gingerbread Cookies. Version 1.3 says both and names the
+  second truck, overdue and 3 km away. With both, no order due by Friday waits.
 - **SCO raises an issue KPI's issue only once per record.** Once it is closed, the record never gets a new one, even when the
   condition comes back. The application raises a follow-up issue of the same shape through SCO's Data API, and SCO's task then
   keeps it open or closes it like its own.

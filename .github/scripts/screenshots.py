@@ -58,7 +58,7 @@ p { font-size: 20px; line-height: 1.45; color: #5d6676; margin: 0; }
 .foot { position: absolute; left: 56px; bottom: 40px; font-size: 16px; color: #5d6676; }
 </style></head><body>
 <div class="left"><img alt="" src="data:image/svg+xml;base64,%(logo)s"><h1>%(headline)s</h1>
-<p>A truck with 440 packs is overdue and 55 km away. If it arrives, all 23 ship by Monday; by Thursday, unless more arrives, the next part runs short: 6 orders wait for 15 packs of gingerbread cookies. Control Tower tells Sam both, and whom to call first.</p></div>
+<p>Control Tower names the two calls that save the week: an overdue truck with 440 packs is 55 km away, and another one with 310 packs of gingerbread cookies, the next part to run short, is 3 km away. If both arrive, 0, 0, 0, 0, 0 orders wait on the next five ship days instead of 23, 28, 32, 45, 51.</p></div>
 <img class="shot" alt="" src="data:image/png;base64,%(shot)s">
 <div class="foot">An application for InterSystems Supply Chain Orchestrator</div>
 </body></html>'''
