@@ -202,35 +202,24 @@ function renderLine(line) {
   return item;
 }
 
-// The detail under the first sentence; "call them first" opens the supplier call.
-function renderDetail(text, line) {
-  const box = document.getElementById('headline-detail');
-  const call = 'call them first';
+// A sentence whose words "call them first" or "call them" open that supplier's call sheet.
+function renderCall(box, text, call, supplier) {
   const at = text.indexOf(call);
   box.textContent = text;
-  if (at < 0 || !supplierCall || !line || !line.callSupplier) return;
+  if (at < 0 || !supplierCall || !supplier) return;
   box.textContent = text.slice(0, at);
-  box.append(el('a', { href: supplierCall + '/?supplier=' + encodeURIComponent(line.callSupplier), text: call }), text.slice(at + call.length));
+  box.append(el('a', { href: supplierCall + '/?supplier=' + encodeURIComponent(supplier), text: call }), text.slice(at + call.length));
 }
 
 // What if more of the missing part arrives: the options of the first sentence or any number, for five ship days.
 // The server packs the orders again for every answer; the page only shows what it says.
-const whatIf = { options: [], calls: [], day: 0, asked: 0, timer: 0 };
+const whatIf = { options: [], day: 0, asked: 0, timer: 0 };
 
 function askWhatIf(query) {
   const asked = ++whatIf.asked;
   return api('what-if?' + query).then((answer) => {
     if (asked === whatIf.asked) { whatIf.answer = answer; renderWhatIf(); }
   }).catch(showError);
-}
-
-// Who owes the part that runs short next: of the suppliers to call today, the one with the most units of it due.
-function owes(productId) {
-  let most = null;
-  whatIf.calls.forEach((line) => (line.facts.items || []).forEach((item) => {
-    if (item.productId === productId && (!most || item.units > most.units)) most = { units: item.units, id: line.objectId, name: line.title.replace('Call ', '') };
-  }));
-  return most;
 }
 
 function cells(row, days, cell) {
@@ -244,15 +233,9 @@ function renderWhatIf() {
   const text = (id, value) => { document.getElementById(id).textContent = value; };
   text('whatif-question', 'What if more ' + answer.name + ' arrive by ' + answer.days[0].shipDayName + '?');
   text('whatif-answer', chosen.sentence);
-  text('whatif-next', whatIf.day === 0 ? answer.next : '');
-  // when another part runs short next, what is due of it and from whom; for the first part the sentence above has the trucks
-  const short = answer.days.find((day, i) => i > 0 && day.stillMissing.length);
-  const part = whatIf.day === 0 && answer.next && short ? short.stillMissing[0].productId : answer.productId;
-  const supplier = part === answer.productId ? null : owes(part);
-  if (supplier && supplierCall) {
-    document.getElementById('whatif-next').append(' ', el('a', { href: supplierCall + '/?supplier=' + encodeURIComponent(supplier.id),
-      text: fmt.format(supplier.units) + ' are due from ' + supplier.name + ' in the next 7 days' }), '.');
-  }
+  // the next shortage, and the truck that brings the part missing then: the second call
+  const truck = answer.nextShortage && answer.nextShortage.shipment;
+  renderCall(document.getElementById('whatif-next'), truck ? answer.next + ' ' + answer.nextShortage.sentence : answer.next, 'call them', truck && truck.supplierId);
   document.querySelectorAll('#whatif-options button').forEach((button, i) => {
     const option = whatIf.options[i];
     const on = answer.shipment ? option.shipment === answer.shipment.uid : !option.shipment && option.units === answer.packs;
@@ -270,9 +253,11 @@ function renderWhatIf() {
     });
     return el('th', { scope: 'col' }, [button]);
   });
+  const count = (orders, i) => el('td', { class: (orders ? 'wait' : 'clear') + (i === whatIf.day ? ' on' : ''), text: fmt.format(orders) });
   cells(document.getElementById('whatif-without'), answer.days, (day, i) => el('td', { class: i === whatIf.day ? 'on' : '', text: fmt.format(day.blocked) }));
-  cells(document.getElementById('whatif-with'), answer.days, (day, i) =>
-    el('td', { class: (day.stillBlocked ? 'wait' : 'clear') + (i === whatIf.day ? ' on' : ''), text: fmt.format(day.stillBlocked) }));
+  cells(document.getElementById('whatif-with'), answer.days, (day, i) => count(day.stillBlocked, i));
+  document.getElementById('whatif-both').hidden = !truck;
+  cells(document.getElementById('whatif-both'), truck ? answer.days : [], (day, i) => count(day.stillBlockedWithNext, i));
   const rows = document.getElementById('whatif-rows');
   rows.textContent = '';
   const add = (orders, name) => orders.forEach((o, i) => rows.append(el('tr', { class: name }, [
@@ -325,10 +310,10 @@ function loadToday() {
     const box = document.getElementById('headline-box');
     if (today.headline) {
       document.getElementById('headline').textContent = today.headline;
-      renderDetail(today.headlineDetail || '', today.lines.concat(today.handled).find((line) => line.kind === 'blocked'));
+      const blocked = today.lines.concat(today.handled).find((line) => line.kind === 'blocked');
+      renderCall(document.getElementById('headline-detail'), today.headlineDetail || '', 'call them first', blocked && blocked.callSupplier);
       box.className = 'headline ' + (today.packing && today.packing.blocked ? 'act' : 'ok');
       box.hidden = false;
-      whatIf.calls = today.lines.concat(today.handled).filter((line) => line.kind === 'supplier');
       if (!whatIf.ready && today.packing && today.packing.blocked) setUpWhatIf(today.packing);
     }
     const list = document.getElementById('lines');

@@ -74,6 +74,22 @@ class SupplierCallPageTest(unittest.TestCase):
         self.assertIn('Called Cocoa Ridge Chocolatiers about shipment d9882c88 (440 Candy Canes (12 ct), promised for Dec 9). '
                       'If it will not be here by Monday: order from North Pole Confections by Saturday.', at.text_area[0].value)
 
+    def test_north_pole_confections(self):
+        """The second call of the day: its overdue truck brings the part that runs short next. Sam's page links here."""
+        at = page('supplier_call.py')
+        at.query_params['supplier'] = 'SUP-0001'
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        text = texts(at)
+        self.assertNotIn('No call needed', text)
+        self.assertIn('Call about the next shortage', text)
+        self.assertIn('Call North Pole Confections about shipment c7ebaac4: 310 Gingerbread Cookies (10 ct), promised for Dec 8, 3 days overdue, '
+                      'last position 3 km (2 miles) from the warehouse.', text)
+        self.assertIn('Overdue: shipment c7ebaac4 with 310 Gingerbread Cookies (10 ct)', ' '.join(w.value for w in at.warning))
+        self.assertIn('by Thursday 6 store orders wait for 15 of them', ' '.join(w.value for w in at.warning))
+        self.assertIn('There is no SCO issue for this call yet', text)
+        self.assertNotIn('no call needed', ' '.join(at.selectbox[0].options))
+
     def test_the_note_says_by_when_to_order(self):
         """The last day on which an order to the other supplier still arrives by the ship day: today when that
         is today, and no day when it is too late for the ship day."""

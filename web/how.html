@@ -91,9 +91,11 @@
         a later one has all the orders due by then and the lots in the building today that can still ship then; nothing leaves and
         nothing else arrives in between. The units of a truck count from the first ship day on which it can be here. The list has
         the orders that ship, in the order they are packed. An order that gets its parts now can take the last ones that an order
-        behind it was going to use: that one is listed too, as an order that would wait instead. When another
-        part runs short next, the line links to the call sheet of the supplier, among those to call today, with the most units of it
-        due in the next 7 days.
+        behind it was going to use: that one is listed too, as an order that would wait instead.
+        When all orders of the first day can ship, the line under the answer gives the next shortage: the first later day on which
+        orders wait. If another part stops them, the line names the truck that brings it, picked like the trucks above: overdue
+        first, then promised by that day, the nearer one first, and only one that can be here by then. That is the second call;
+        the last row of the table counts this truck too.
         <code>GET /hrct/api/v1/what-if?packs=20</code>, or <code>?shipment=</code> with the id of a shipment, returns the whole
         answer.</dd>
       <dt>In SCO</dt><dd>the issue KPI <code>HRCTPartsBlocking</code> raises one issue per part that store orders wait for.
