@@ -1,7 +1,7 @@
 name: ci
 
 # Clean-machine check: on a fresh GitHub-hosted runner, follow README.md literally (clone, build,
-# start), check every URL the README lists, then run the README's test commands.
+# start), ask every address that README.md and docs/INSTALL.md list, then run the README's test commands.
 on:
   push:
     branches: [main]
@@ -46,7 +46,7 @@ jobs:
       - name: Install, exactly as the README says
         run: bash .github/scripts/readme-steps.sh install
 
-      - name: Every URL in the README answers
+      - name: Every address in README.md and docs/INSTALL.md answers
         run: bash .github/scripts/readme-steps.sh urls
 
       # Optional, before the tests change anything: pictures of the fresh installation for docs/.

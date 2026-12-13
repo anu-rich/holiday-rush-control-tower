@@ -1,7 +1,7 @@
 # Reference
 
-Details that the [README](../README.md) leaves out: the project layout, the as-of date, the REST API, IPM, and
-exactly how the application uses Supply Chain Orchestrator (SCO).
+Details that the [README](../README.md) leaves out: the project layout, the as-of date, the REST API, IPM,
+exactly how the application uses Supply Chain Orchestrator (SCO), and the sources and licences of what is not ours.
 
 ## Project layout
 
@@ -21,13 +21,14 @@ data/contest/                             the contest dataset's manifest: pinned
 data/capacity/                            the own dataset (supplier capacity) and how it was made
 tools/generate_capacity.py                the own dataset's generator
 tests/HRCT/Test/, tests/py/               ObjectScript unit tests; Python tests and the CSV oracle
-docs/                                     pictures, logo, this file
+docs/                                     the long tour, install and tests, architecture, Streamlit, build notes,
+                                          this file; pictures, logo
 ```
 
 | Class | Role |
 |---|---|
-| `HRCT.Metrics` | every figure, computed with SQL from SC_Data for the as-of date: packing, suppliers, stock, store orders, baskets, backups |
-| `HRCT.Actions` | the "Today" list and its first sentence, the call sheet of a supplier, closing a line (SCO issue + note), the action states the cubes read |
+| `HRCT.Metrics` | every figure, computed with SQL from SC_Data for the as-of date: packing, the what-if, suppliers, stock, store orders, baskets, backups |
+| `HRCT.Actions` | the "Today" list and its first sentence, the sentences of the what-if, the call sheet of a supplier, closing a line (SCO issue + note), the action states the cubes read |
 | `HRCT.Tiles` | the five tiles and the SCO KPI values |
 | `HRCT.Cube.*` | IRIS BI cubes; `runtime/HRCT/Cube/Humidity.cls` is compiled at start, once the custom object exists |
 | `HRCT.Weather.Forecast`, `.Service`, `.Setup` | forecast fetch and storage, the production service, setup through SCO's APIs |
@@ -62,7 +63,7 @@ Base URL `http://localhost:52773/hrct/api/v1`, Basic authentication, JSON in and
 
 | Method and path | Returns |
 |---|---|
-| `GET /today` | the first sentence and the action list; each line has its amount, what the amount is, and its SCO issue |
+| `GET /today` | the first sentence, the ways out it names, and the action list; each line has its amount, what the amount is, and its SCO issue |
 | `GET /packing?asOf=` | the store orders due by the next ship day: which can be packed, which part stops the others, the shipments that carry it, who can deliver instead, and the orders that wait |
 | `GET /what-if?packs=20`, `?shipment={uid}`, `&days=1..5`, `&asOf=` | the waiting orders that ship if 20 more units of the missing part, or those of that shipment, arrive by the next ship day, in the order they are packed and with their value; the orders that would wait instead; what is still missing; for that day and the four ship days after it |
 | `POST /actions/{uid}/close` | closes the line's SCO issue with `{"note":"..."}` as the comment |
@@ -129,7 +130,25 @@ the InterSystems Container Registry when you install. The application uses SCO a
   `actualVsRequestedDelivery`) and `HRCTSupplierLatePromisedPct` (`actualVsCommittedDelivery`), and the
   IRIS BI portal for the dashboard.
 
-## Licences of what is not ours, in full
+## Data sources and licences
+
+- The CrunchCo contest dataset is not stored here: the install step downloads it from
+  [isc-chlangle/sc-developer-contest-setup](https://github.com/isc-chlangle/sc-developer-contest-setup),
+  commit `90f15b9`, unchanged and checked against the SHA-256 list in `data/contest/dataset.json`; MIT
+  licence (Copyright (c) 2026 InterSystems Corporation).
+- `data/capacity/productionCapacity.csv`: this application's own dataset; fictional, MIT like this repository.
+- `docker/weather/open-meteo-harrisburg.json`: hourly values for the warehouse location, 9 to 16 December
+  2026, taken from the [Open-Meteo](https://open-meteo.com/) forecast API on 12 December 2026. Weather data
+  by Open-Meteo.com, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Live weather comes from
+  Open-Meteo (free API, non-commercial use) and the US National Weather Service (public domain); no keys.
+- `python/hrct_dataset.py` and parts of `src/HRCT/Data/Loader.cls` are adapted from
+  intersystems-community/sco-workbench (MIT); `docker/webgateway/CSP.conf` and `CSP.ini` come from
+  intersystems-community/sco-community-setup-example (MIT). Commits, files and licence texts:
+  [below](#licences-of-what-is-not-ours-in-full).
+- Everything else was written for this repository. Nothing from the SCO image is copied into it;
+  [the section above](#how-the-application-uses-sco) lists how the application uses SCO.
+
+### Licences of what is not ours, in full
 
 - `python/hrct_dataset.py`, and the schema queries, `LOAD DATA` statement and load diagnostics in
   `src/HRCT/Data/Loader.cls`: adapted (translated from TypeScript) from

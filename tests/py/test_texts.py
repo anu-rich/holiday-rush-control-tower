@@ -1,10 +1,16 @@
-"""Sentences that stand in more than one file say the same thing. No IRIS needed."""
+"""What the README, the documents and the pages say: the same thing in every file, the figures of the opening
+from the contest files, and no dead link. No IRIS needed."""
+import datetime
+import glob
 import html
 import json
 import os
 import re
 import unittest
+import urllib.parse
 import xml.etree.ElementTree as ET
+
+import oracle
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 
@@ -17,11 +23,46 @@ def read(*path):
 class SameTextTest(unittest.TestCase):
 
     def test_the_opening_sentence(self):
-        """The README and the cover picture open with the same sentence: the trucks bring the missing packs,
-        not the orders."""
-        cover = html.unescape(re.search(r'<p>(Control Tower .*?)</p>', read('.github', 'scripts', 'screenshots.py')).group(1))
-        self.assertIn('which trucks can still bring the missing packs', cover)
+        """The README and the cover picture tell the same story under the first sentence."""
+        cover = html.unescape(re.search(r'<p>(The truck .*?)</p>', read('.github', 'scripts', 'screenshots.py')).group(1))
         self.assertIn('\n' + cover + '\n', read('README.md'))
+
+    def test_the_figures_of_the_opening(self):
+        """The two sentences under the README's title, counted again from the contest files."""
+        part = oracle.packing('2026-12-11')['parts'][0]
+        packing, truck = oracle.packing('2026-12-11'), part['shipments'][0]
+        days = oracle.what_if('2026-12-11', shipment=truck['uid'])['days']
+        short = next(day for day in days if day['stillBlocked'])
+        (name, units), = [(oracle.products()[p]['Name'], n) for p, n in short['stillMissing']]
+        self.assertEqual((days[0]['stillBlocked'], truck['overdue'], name), (0, True, 'Gingerbread Cookies (10 ct)'))
+        opening = ' '.join(read('README.md').split('\n')[2:4])
+        for text in ('%d of the %d store orders due to ship by Monday cannot be packed' % (packing['blocked'], packing['due']),
+                     '%d packs of candy canes are missing' % part['missing'], 'The truck with %d of them is overdue' % truck['units'],
+                     '%d km away' % round(truck['km']), 'all %d ship by Monday' % len(days[0]['ships']),
+                     'by %s, unless more arrives, the next part runs short' % datetime.date.fromisoformat(short['shipDay']).strftime('%A'),
+                     '%d orders wait for %d packs of gingerbread cookies' % (short['stillBlocked'], units)):
+            self.assertIn(text, opening)
+
+    def test_the_figures_of_the_what_if(self):
+        """Step 2 of the README and the table in docs/TOUR.md: what ships and what waits for every way out."""
+        def of(packs):
+            days = oracle.what_if('2026-12-11', packs=packs)['days']
+            return len(days[0]['ships']), '{:,.0f}'.format(days[0]['shipsValue']), [day['stillBlocked'] for day in days], days[0]['blocked']
+        rows = re.findall(r'^ *\| (none|\d+)[^|]*\| ([^|]+) \| ([\d, ]+) \|$', read('docs', 'TOUR.md'), re.M)
+        self.assertEqual([row[0] for row in rows], ['none', '20', '50', '440'])
+        for packs, ships, waiting in rows:
+            count, value, still, blocked = of(0 if packs == 'none' else int(packs))
+            self.assertEqual([int(n) for n in waiting.split(', ')], still, packs)
+            self.assertEqual(ships, 'none of the %d' % blocked if not count else
+                             'all %d, USD %s' % (count, value) if count == blocked else '%d of the %d, USD %s' % (count, blocked, value), packs)
+        count, value, still, blocked = of(20)
+        self.assertIn('Type **20** into the field: %d of the %d ship, USD %s, and %d wait.' % (count, blocked, value, still[0]), read('README.md'))
+        count, value, still, blocked = of(50)
+        self.assertEqual((count, still[0]), (blocked, 0))
+        self.assertIn('Monday is saved, but by Tuesday %d orders wait again.' % still[1], read('README.md'))
+        day = oracle.what_if('2026-12-11', packs=10)['days'][0]
+        self.assertIn('with 10 packs, %d orders ship and %d that could ship before now waits' % (len(day['ships']), len(day['displaced'])),
+                      ' '.join(read('docs', 'TOUR.md').split()))
 
     def test_the_amount_of_the_first_line(self):
         """Line 1 counts the baskets still to ship, not the whole orders: on Sam's page and on the how page."""
@@ -38,6 +79,49 @@ class SameTextTest(unittest.TestCase):
         self.assertEqual(notes, [created])
         self.assertTrue(created.startswith('The values are a recording: '), created)
         self.assertIn('>Open-Meteo.com</a>, licensed under <a ', created)
+
+
+class LinkTest(unittest.TestCase):
+    """The README is short and points to docs/: its links, and those of the documents, lead somewhere."""
+
+    FILES = ['README.md', 'powerbi/README.md', 'data/capacity/README.md', 'data/contest/README.md'] + sorted(
+        'docs/' + os.path.basename(path) for path in glob.glob(os.path.join(ROOT, 'docs', '*.md')))
+
+    @staticmethod
+    def anchors(name):
+        """The anchors GitHub gives the headings of a document."""
+        text = re.sub(r'```.*?```', '', read(*name.split('/')), flags=re.S)
+        headings = re.findall(r'^#+ +(.*?) *$', text, re.M)
+        return {re.sub(r'[^\w\- ]', '', re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', h).lower()).replace(' ', '-') for h in headings}
+
+    def test_relative_links(self):
+        checked = 0
+        for name in self.FILES:
+            text = re.sub(r'```.*?```', '', read(*name.split('/')), flags=re.S)
+            for link in re.findall(r'\]\(([^)\s]+)\)', text):
+                if re.match(r'[a-z]+:', link):
+                    continue
+                path, _, anchor = urllib.parse.unquote(link).partition('#')
+                target = os.path.normpath(os.path.join(os.path.dirname(name), path)).replace(os.sep, '/') if path else name
+                self.assertTrue(os.path.exists(os.path.join(ROOT, target)), '%s: no file %s' % (name, link))
+                if anchor:
+                    self.assertIn(anchor, self.anchors(target), '%s: no heading %s' % (name, link))
+                checked += 1
+        self.assertGreater(checked, 40)
+
+    def test_every_address_is_in_the_table_that_ci_asks(self):
+        """CI asks the addresses of the tables in README.md and docs/INSTALL.md (readme-steps.sh); the README's
+        are a part of the whole list, and no document names a page that is not in it."""
+        def asked(name):
+            table = re.search(r'<!-- ci:urls -->(.*?)<!-- /ci:urls -->', read(*name.split('/')), re.S).group(1)
+            return set(re.findall(r'http://localhost:[^\s|)<>`]*', table))
+        every = asked('docs/INSTALL.md')
+        self.assertEqual(len(every), 18)
+        self.assertLessEqual(asked('README.md'), every)
+        variants = {'http://localhost:8501/?supplier=SUP-0003', 'http://localhost:52773/hrct/api/v1', 'http://localhost:52773'}
+        for name in self.FILES:
+            for address in re.findall(r'http://localhost:[^\s|)<>`]*', read(*name.split('/'))):
+                self.assertIn(address.rstrip('.,;'), every | variants, name)
 
 
 if __name__ == '__main__':

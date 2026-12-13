@@ -58,7 +58,7 @@ p { font-size: 20px; line-height: 1.45; color: #5d6676; margin: 0; }
 .foot { position: absolute; left: 56px; bottom: 40px; font-size: 16px; color: #5d6676; }
 </style></head><body>
 <div class="left"><img alt="" src="data:image/svg+xml;base64,%(logo)s"><h1>%(headline)s</h1>
-<p>Control Tower shows Sam which orders, which trucks can still bring the missing packs, whom to call, and who could deliver instead.</p></div>
+<p>The truck with 440 of them is overdue and 55 km away. If it arrives, all 23 ship by Monday; by Thursday, unless more arrives, the next part runs short: 6 orders wait for 15 packs of gingerbread cookies. Control Tower tells Sam both, and whom to call first.</p></div>
 <img class="shot" alt="" src="data:image/png;base64,%(shot)s">
 <div class="foot">An application for InterSystems Supply Chain Orchestrator</div>
 </body></html>'''
