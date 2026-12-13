@@ -83,7 +83,7 @@
       <dt>Who can deliver instead</dt><dd>the last resort, after the trucks: a supplier from this application's own, made-up dataset
         of spare capacity that can deliver the part by the ship day (lead time in calendar days) and was late on less than 20
         percent of its own deliveries against the date asked; suppliers of the overdue shipments are left out. The price is its
-        confirmed price per unit times the missing units. The last day to order is the ship day minus the lead time: for Monday
+        price per unit in that dataset times the missing units. The last day to order is the ship day minus the lead time: for Monday
         and 2 days, Saturday. When nobody can deliver by the ship day, the page says so and names the supplier with the shortest
         lead time within 7 days, with the day it would arrive.</dd>
       <dt>What if more arrive</dt><dd>the field under the first sentence adds units of the missing part to the stock of the next ship
@@ -115,11 +115,11 @@
         orders that are not Closed with a requested delivery date 1 to 7 days after the as-of date; or a supplier, whatever its
         record, with an overdue shipment that carries a part store orders wait for (see above). The line lists the two products
         with the most units due.</dd>
-      <dt>Backup</dt><dd>for every part due from a supplier, the supplier to call if it cannot confirm: another supplier that confirmed
+      <dt>Backup</dt><dd>for every part due from a supplier, the supplier to call if it cannot confirm: another supplier that has
         spare weekly capacity for that part, delivers within 7 days and was late on less than 20 percent of its own deliveries against the date asked; among
         them the one that covers most of the units due, then the one late least often, then the shortest lead time and the lowest
         price. The spare capacity is this application's own dataset (<code>data/capacity</code>, in SCO's object
-        <code>ProductionCapacity</code>; made up like the contest data, see how it was made in the README). The line names the two
+        <code>ProductionCapacity</code>; made up like the contest data, see how in its README). The line names the two
         backups that cover the most units; the supplier call page lists all of them.</dd>
       <dt>Supplier call page</dt><dd>a Streamlit app (port 8501) that reads the IRIS BI cubes <code>HRCTSupplierRisk</code>,
         <code>HRCTSupplierDelivery</code> (deliveries by arrival day against the requested time, on the as-of date),

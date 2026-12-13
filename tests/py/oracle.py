@@ -490,7 +490,7 @@ def what_if(as_of, packs=0, shipment=None, part=None, days=5):
 # ---------------------------------------------------------------- the application's own dataset
 
 def capacity():
-    """Spare weekly capacity confirmed by the suppliers (data/capacity/productionCapacity.csv):
+    """Spare weekly capacity of the suppliers, made up (data/capacity/productionCapacity.csv):
     {(supplier id, part id): {uid, spare, lead, cost}}. A record's facility is the supplier's site."""
     site = {r['PrimaryLocation']: r['ID'] for r in rows('suppliers.csv')}
     out = {}

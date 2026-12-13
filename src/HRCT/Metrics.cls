@@ -365,8 +365,8 @@ $select(share >= ..#CALLSHARE:"20 percent or more", share >= 0.1:"10 to 20 perce
 
 // ------------------------------------------------------------------ backups (own dataset)
 
-/// The spare weekly capacity that the suppliers confirmed for the holiday rush: this application's
-/// own dataset (data/capacity), loaded into SCO's ProductionCapacity object, whose facility is the
+/// The spare weekly capacity of the suppliers for the holiday rush: this application's
+/// own, made-up dataset (data/capacity), loaded into SCO's ProductionCapacity object, whose facility is the
 /// supplier's site. offers(productId, supplierId) = $lb(spare units per week, lead time in days,
 /// unit price, uid).
 ClassMethod Capacity(Output offers)
@@ -385,7 +385,7 @@ ClassMethod Capacity(Output offers)
 }
 
 /// The supplier to call for <var>units</var> of part <var>p</var> if <var>supplier</var> cannot
-/// confirm them: another supplier that confirmed spare capacity for the part, delivers within
+/// confirm them: another supplier that has spare capacity for the part, delivers within
 /// <var>maxLead</var> days (BACKUPLEADDAYS when not given) and was late on less than CALLSHARE of its
 /// own deliveries; among them the one that covers most of the units, then the one late least often,
 /// then the shortest lead time, the lowest price and the lowest id. Suppliers that are subscripts of

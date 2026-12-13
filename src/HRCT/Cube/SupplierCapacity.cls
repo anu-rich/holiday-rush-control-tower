@@ -1,5 +1,5 @@
-/// IRIS BI cube over this application's own dataset: the spare weekly capacity that the suppliers
-/// confirmed for the holiday rush, one fact per record of SCO's ProductionCapacity object (the
+/// IRIS BI cube over this application's own, made-up dataset: the spare weekly capacity of the suppliers
+/// for the holiday rush, one fact per record of SCO's ProductionCapacity object (the
 /// facility is the supplier's site). With each offer it carries the supplier's late share on the
 /// as-of date, so a backup can be judged in one query. Rebuilt when the as-of date changes.
 Class HRCT.Cube.SupplierCapacity Extends %DeepSee.CubeDefinition [ DependsOn = (HRCT.AsOf, HRCT.Metrics) ]

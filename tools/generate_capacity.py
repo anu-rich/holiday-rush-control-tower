@@ -1,5 +1,5 @@
-"""Generate this application's own dataset: the spare weekly capacity that CrunchCo's suppliers have
-confirmed for the holiday rush (data/capacity/productionCapacity.csv).
+"""Generate this application's own, made-up dataset: the spare weekly capacity of CrunchCo's suppliers
+for the holiday rush (data/capacity/productionCapacity.csv).
 
     python3 tools/generate_capacity.py              write the file (the contest dataset is downloaded
                                                      first if it is not in tests/py/.data/contest)

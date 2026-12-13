@@ -104,7 +104,7 @@ ClassMethod Dataset() As %Status
 	set state.source = ##class(HRCT.Data.Loader).Source()
 	set own = ..DatasetState(.ownTables, "capacity")
 	set own.tables = ownTables
-	set own.description = "Spare weekly capacity confirmed by the suppliers for the holiday rush: this application's own dataset (data/capacity), in SCO's object ProductionCapacity"
+	set own.description = "Spare weekly capacity of the suppliers for the holiday rush: this application's own, made-up dataset (data/capacity), in SCO's object ProductionCapacity"
 	set state.ownDataset = own
 	quit ..Reply(state)
 }

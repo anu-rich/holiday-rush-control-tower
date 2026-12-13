@@ -253,9 +253,9 @@ if due:
     st.dataframe(pd.DataFrame(table), hide_index=True, use_container_width=True, height=min(420, 36 + 35 * len(table)),
                  column_config={'Its late share (%)': st.column_config.NumberColumn(format='%.1f'),
                                 'Price (USD)': st.column_config.NumberColumn(format='%.2f')})
-    st.caption('Spare weekly capacity the suppliers confirmed for the holiday rush: this application\'s own dataset, '
+    st.caption('Spare weekly capacity of the suppliers for the holiday rush: this application\'s own, made-up dataset, '
                'in SCO\'s ProductionCapacity object (cube HRCTSupplierCapacity). A backup must deliver within %d days '
-               'and be late less than %d percent of the time; the one that covers most of the units is chosen.'
+               'and be late on less than %d percent of its deliveries against the date asked; the one that covers most of the units is chosen.'
                % (sheet['backupLeadDays'], round(sheet['callShare'] * 100)))
 
 st.subheader('Whom to call')
