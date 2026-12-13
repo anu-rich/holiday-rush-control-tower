@@ -124,6 +124,7 @@ class DashboardPageTest(unittest.TestCase):
             self.assertIn(title, text)
         self.assertIn('Read with Data/GetDashboard', text)
         self.assertIn('Open-Meteo.com', text)
+        self.assertIn('The values are a recording', text, 'the note of the humidity widget')
 
     def test_dashboard_with_a_kpi_widget(self):
         """IRIS's own Ens/Analytics/ActivityVolumeAndDuration dashboard has a widget fed by a KPI."""

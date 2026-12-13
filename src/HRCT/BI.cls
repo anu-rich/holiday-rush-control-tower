@@ -29,7 +29,7 @@ ClassMethod Pivots() As %DynamicArray
 		 "mdx":"SELECT {[Measures].[Revenue],[Measures].[PlannedValue],[Measures].[BookedValue]} ON 0, NON EMPTY [Product].[H1].[Name].Members ON 1 FROM [HRCTBasketPlan] %FILTER [ProductType].[H1].[Type].&[Product]"},
 		{"name":"Humidity in the next 72 hours", "cube":"HRCTHumidity", "chart":"lineChart", "row":5, "col":8,
 		 "mdx":"SELECT [Measures].[RelativeHumidity] ON 0, NON EMPTY [Hour].[H1].[Hour].Members ON 1 FROM [HRCTHumidity] %FILTER [Window].[H1].[Window].&[Next72h]",
-		 "note":"Weather data by <a href=\"https://open-meteo.com/\" target=\"_blank\">Open-Meteo.com</a>, licensed under <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\">CC BY 4.0</a>. When Open-Meteo cannot be reached: US National Weather Service (public domain)."}
+		 "note":"The values are a recording: Open-Meteo data for 9 to 16 December 2026, moved by whole days for another as-of date. With live weather switched on: Open-Meteo, then the US National Weather Service (public domain), then the recording. Weather data by <a href=\"https://open-meteo.com/\" target=\"_blank\">Open-Meteo.com</a>, licensed under <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\">CC BY 4.0</a>."}
 	]
 }
 

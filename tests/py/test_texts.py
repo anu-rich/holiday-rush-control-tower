@@ -1,8 +1,10 @@
 """Sentences that stand in more than one file say the same thing. No IRIS needed."""
 import html
+import json
 import os
 import re
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 
@@ -26,6 +28,16 @@ class SameTextTest(unittest.TestCase):
         self.assertIn('"moneyLabel":"baskets still to ship in the store orders that wait"', read('src', 'HRCT', 'Actions.cls'))
         first = re.search(r'<tr><td>1</td>.*?</tr>', read('web', 'how.html')).group(0)
         self.assertTrue(first.endswith('<td>value of the baskets still to ship in the orders that wait for it</td></tr>'), first)
+
+    def test_the_weather_note_of_the_dashboard(self):
+        """The dashboard in dfi/ is the export of what HRCT.BI creates: both say that the weather is a recording."""
+        created = json.loads('"%s"' % re.search(r'"note":"((?:[^"\\]|\\.)*)"', read('src', 'HRCT', 'BI.cls')).group(1))
+        board = ET.parse(os.path.join(ROOT, 'dfi', 'HRCT-Control_Tower.dashboard.xml'))
+        notes = [widget.get('sidebarContent') for widget in board.iter('{http://www.intersystems.com/deepsee/library}widget')
+                 if widget.get('showSidebar') == 'true']
+        self.assertEqual(notes, [created])
+        self.assertTrue(created.startswith('The values are a recording: '), created)
+        self.assertIn('>Open-Meteo.com</a>, licensed under <a ', created)
 
 
 if __name__ == '__main__':

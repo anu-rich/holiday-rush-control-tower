@@ -39,7 +39,10 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual([len(row) for row in self.board.rows()], [3, 3], 'two rows of three widgets')
         carrier = self.widget('Late store orders by store and carrier')
         self.assertEqual([(c.label, c.target_property) for c in carrier.controls], [('Carrier', '[Carrier].[H1].[Name]')])
-        self.assertIn('Open-Meteo.com', self.widget('Humidity in the next 72 hours').sidebar)
+        note = self.widget('Humidity in the next 72 hours').sidebar
+        self.assertTrue(note.startswith('The values are a recording: Open-Meteo data for 9 to 16 December 2026'), note)
+        self.assertTrue(note.endswith('Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under '
+                                      '[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).'), note)
 
     def test_every_widget_runs(self):
         for w in self.board.widgets:
