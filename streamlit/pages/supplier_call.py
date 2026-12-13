@@ -18,7 +18,7 @@ import hrctapi
 from irisbi import BIError, member
 
 SUPPLIER = '[Supplier].[H1].[Name]'
-STATE = {'Open': ' · call today', 'Handled': ' · handled today'}
+STATE = {'Open': 'call today', 'Handled': 'handled today', 'None': 'no call needed'}
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -136,7 +136,8 @@ def _time(text):
 
 
 def _usd(value):
-    return 'USD {:,.0f}'.format(value or 0)
+    """Whole dollars, half a dollar up, as Sam's page and the call sheet write them."""
+    return 'USD {:,}'.format(int((value or 0) + 0.5))
 
 
 # ---------------------------------------------------------------------------------------------- page
@@ -163,8 +164,8 @@ wanted = st.query_params.get('supplier')
 ids = [s['id'] for s in everyone]
 choice = st.selectbox(
     'Supplier', ids, index=ids.index(wanted) if wanted in ids else 0, key='supplier',
-    format_func=lambda i: '%s%s · %.1f %% late · %s due' % (
-        by_id[i]['name'], STATE.get(by_id[i]['state'], ''), by_id[i]['latePct'], _usd(by_id[i]['dueValue'])))
+    format_func=lambda i: '%s · %s · %.1f %% late · %s due' % (
+        by_id[i]['name'], STATE.get(by_id[i]['state'], by_id[i]['state']), by_id[i]['latePct'], _usd(by_id[i]['dueValue'])))
 st.query_params['supplier'] = choice
 supplier = by_id[choice]
 name = supplier['name']
@@ -176,13 +177,10 @@ except hrctapi.APIError as error:
     st.stop()
 period = sheet['period']
 
-# the second call of the day: its truck brings the part that runs short once today's missing part is here
-second = sheet.get('nextShortage')
-flag = {'Open': ':red[**Call today**]', 'Handled': ':green[**Handled today**]'}.get(
-    supplier['state'], ':orange[**Call about the next shortage**]' if second else ':green[**No call needed**]')
+flag = {'Open': ':red[**Call today**]', 'Handled': ':green[**Handled today**]'}.get(supplier['state'], ':green[**No call needed**]')
 st.markdown('%s · %.1f %% of its deliveries arrived more than %d h after the requested time (%.1f %% kept the date it '
-            'promised itself) · a supplier gets a call at %d %% or more when orders are due, or when its overdue truck holds '
-            'up store orders' % (flag, supplier['latePct'], sheet['lateHours'], supplier['keptPct'], round(sheet['callShare'] * 100)))
+            'promised itself) · a supplier gets a call at %d %% or more when orders are due, when its overdue truck holds '
+            'up store orders, or when its truck brings the part that runs short next' % (flag, supplier['latePct'], sheet['lateHours'], supplier['keptPct'], round(sheet['callShare'] * 100)))
 blocking = sheet['supplier'].get('blocking') or []
 for held in blocking:
     where = ', last position %d km (%d miles) from the warehouse' % (held['km'], held['miles']) if held.get('km') is not None else ''
@@ -192,6 +190,8 @@ for held in blocking:
                 held['daysOverdue'], 'day' if held['daysOverdue'] == 1 else 'days', where,
                 held['orders'], 'order' if held['orders'] == 1 else 'orders', held['shipDayName'],
                 '{:,}'.format(int(held['missing'])), _usd(held['value'])))
+# its truck brings the part that runs short once today's missing part is here
+second = sheet['supplier'].get('nextShortage')
 if second:
     truck = second['shipment']
     late = ', %d %s overdue' % (truck['daysOverdue'], 'day' if truck['daysOverdue'] == 1 else 'days') if truck['overdue'] else ''
@@ -271,16 +271,9 @@ if due:
 
 st.subheader('Whom to call')
 decision = sheet['decision']
-headline, steps = decision['headline'], decision['steps']
-if second and not decision['call']:
-    headline, steps = second['headline'], [second['step']]
-elif second:
-    steps = steps + [second['step']]
 box = st.container(border=True)
-box.markdown('**%s**' % headline)
-box.markdown('\n'.join('%d. %s' % (i, step) for i, step in enumerate(steps, 1)))
-if second and not decision['call']:
-    box.caption('There is no SCO issue for this call yet: SCO raises one when store orders of the next ship day wait for the truck.')
+box.markdown('**%s**' % decision['headline'])
+box.markdown('\n'.join('%d. %s' % (i, step) for i, step in enumerate(decision['steps'], 1)))
 line = sheet.get('line') or {}
 done = st.session_state.pop('closed', None)
 if done:
@@ -302,6 +295,10 @@ elif line.get('issue'):
             last_day = backup.get('orderBy') or ''
             when = '' if not last_day else ' today' if last_day == sheet['asOf'] else ' by %s' % backup['orderByName']
             note += ' If it will not be here by %s: order from %s%s.' % (blocking[0]['shipDayName'], backup['name'], when)
+    elif second:
+        note = 'Called %s about shipment %s (%s %s, promised for %s). Needed by %s.' % (
+            name, truck['short'], '{:,}'.format(int(truck['units'])), second['name'],
+            datetime.date.fromisoformat(truck['promised']).strftime('%b %d').replace(' 0', ' '), second['shipDayName'])
     elif backups:
         note += ' If they cannot confirm: %s.' % ', then '.join(b['name'] for b in backups[:2])
     text = box.text_area('Note for SCO issue %s' % uid, value=note, key='note-' + choice, max_chars=2000)

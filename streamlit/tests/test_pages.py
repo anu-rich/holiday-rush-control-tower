@@ -82,13 +82,19 @@ class SupplierCallPageTest(unittest.TestCase):
         self.assertFalse(at.exception, [e.value for e in at.exception])
         text = texts(at)
         self.assertNotIn('No call needed', text)
-        self.assertIn('Call about the next shortage', text)
-        self.assertIn('Call North Pole Confections about shipment c7ebaac4: 310 Gingerbread Cookies (10 ct), promised for Dec 8, 3 days overdue, '
+        self.assertIn('Call today', text)
+        self.assertIn('Call North Pole Confections today', text)
+        self.assertIn('Call North Pole Confections now about shipment c7ebaac4: 310 Gingerbread Cookies (10 ct), promised for Dec 8, 3 days overdue, '
                       'last position 3 km (2 miles) from the warehouse.', text)
         self.assertIn('Overdue: shipment c7ebaac4 with 310 Gingerbread Cookies (10 ct)', ' '.join(w.value for w in at.warning))
         self.assertIn('by Thursday 6 store orders wait for 15 of them', ' '.join(w.value for w in at.warning))
-        self.assertIn('There is no SCO issue for this call yet', text)
-        self.assertNotIn('no call needed', ' '.join(at.selectbox[0].options))
+        metrics = {m.label: m.value for m in at.metric}
+        self.assertEqual(metrics['Value due Dec 12-18'], 'USD 36,543', 'the same as in the step below it')
+        self.assertIn('13 open purchase orders due Dec 12-18 (USD 36,543, 6,230 units)', text)
+        self.assertTrue(at.text_area, 'a note can be written for the SCO issue')
+        self.assertEqual(at.text_area[0].value, 'Called North Pole Confections about shipment c7ebaac4 (310 Gingerbread Cookies (10 ct), promised for Dec 8). Needed by Thursday.')
+        calls = [o for o in at.selectbox[0].options if 'call today' in o]
+        self.assertEqual(len(calls), 4, at.selectbox[0].options)
 
     def test_the_note_says_by_when_to_order(self):
         """The last day on which an order to the other supplier still arrives by the ship day: today when that
