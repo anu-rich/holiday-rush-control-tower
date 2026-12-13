@@ -37,7 +37,7 @@ Use the [online demo](https://holiday-rush.developer.iris-cloud.app/). The data 
 | Task | What Sam gets | See |
 |---|---|---|
 | 1. Late suppliers | the overdue truck that stops orders, what ships if it arrives, what runs short next and which truck brings it, whom to call, who can deliver instead; on-time rate against the promised and the requested date | [`HRCT.Metrics`](src/HRCT/Metrics.cls) |
-| 2. Expiring stock | which lots to ship first, by which day, and which to pull; an API for the next lot to pick | [REST API](docs/REFERENCE.md#rest-api) |
+| 2. Expiring stock | which lots to ship first, by which day, and which to pull; an API for the next lot to pick | [REST API](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md#rest-api) |
 | 3. Damp air | the damp hours of the weekend and the goods at risk; one issue per damp spell | [`HRCT.Weather.Service`](src/HRCT/Weather/Service.cls) |
 | 4. One screen | this page, and an IRIS BI dashboard that also runs in Streamlit | [Streamlit](docs/STREAMLIT.md) |
 
@@ -66,7 +66,7 @@ The last command returns when everything is ready: about 2 to 3 minutes on a Git
 | How each number is computed | http://localhost:52773/hrct/ui/how.html |
 <!-- /ci:urls -->
 
-CI runs exactly these commands on a clean machine with every push to `main`, asks all [18 addresses](docs/INSTALL.md#addresses), and runs the tests:
+CI runs exactly these commands on a clean machine with every push to `main`, asks all [18 addresses](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/INSTALL.md#addresses), and runs the tests:
 
 <!-- ci:test -->
 ```bash
@@ -92,7 +92,7 @@ and *Proof* says where to see it.
 | Business Intelligence Visualization | [`powerbi/`](powerbi/README.md): an interactive Power BI report on SCO's data, read through SCO's and this application's REST APIs; [`Control Tower.pbix`](powerbi/Control%20Tower.pbix) opens with a double click, the data is inside; see [Power BI report](powerbi/README.md) | + |
 | Embedded Python | `HRCT.Weather.Forecast.Fetch` (the weather sources), `python/hrct_fetch.py` through `HRCT.Data.Loader.Fetch` (dataset download and SHA-256 check), `python/hrct_dataset.py` (dataset mapping) | + |
 | Docker Container Usage | `docker-compose.yml`, `Dockerfile`, `docker/`, `streamlit/Dockerfile`; the commands are in [Install](#install), and [Sam's Monday in 5 minutes](#sams-monday-in-5-minutes) walks through a warehouse task | + |
-| IPM Package Deployment | `zpm "install holiday-rush-control-tower"` from the community IPM registry, then `do ##class(HRCT.Setup).AfterStart()`; version 1.2.0 was installed from the registry into a fresh SCO container and checked by the `ipm-registry` workflow ([run 49009911708](https://github.com/anu-rich/holiday-rush-control-tower/actions/runs/49009911708)); see [IPM](docs/REFERENCE.md#ipm) | + |
+| IPM Package Deployment | `zpm "install holiday-rush-control-tower"` from the community IPM registry, then `do ##class(HRCT.Setup).AfterStart()`; version 1.3.0 was installed from the registry into a fresh SCO container and checked by the `ipm-registry` workflow ([run 49108820358](https://github.com/anu-rich/holiday-rush-control-tower/actions/runs/49108820358)); see [IPM](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md#ipm) | + |
 | Online Demo | https://holiday-rush.developer.iris-cloud.app/ on InterSystems Developer Cloud, no login: Sam's page, the supplier call in Streamlit and the IRIS BI dashboard drawn live in Streamlit; closing a line with a note works, and the line opens again by itself after 10 minutes | + |
 | Implement an InterSystems Community Idea | [DPI-I-710 Run IRIS BI from Streamlit](https://ideas.intersystems.com/ideas/DPI-I-710): `streamlit/`, http://localhost:8501/; see [Community Idea](docs/STREAMLIT.md) | + |
 | Find a Bug in Supply Chain Orchestrator | reported for this entry, each with steps to reproduce: first, [sco-bug-reports#39](https://github.com/intersystems-community/sco-bug-reports/issues/39) (one issue KPI on a cube without a listing makes SC_MasterTask fail on every run); second, [sco-bug-reports#46](https://github.com/intersystems-community/sco-bug-reports/issues/46) (an in-transit supply shipment past its committed time stays OnTime in SupplyShipmentCube) | + |
@@ -116,4 +116,4 @@ Total: 26 points (Build Your Own Dataset 3, Business Intelligence Visualization 
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The contest dataset, downloaded at setup, keeps its own MIT licence. Other sources and their licences: [docs/REFERENCE.md](docs/REFERENCE.md#data-sources-and-licences).
+MIT, see [LICENSE](LICENSE). The contest dataset, downloaded at setup, keeps its own MIT licence. Other sources and their licences: [docs/REFERENCE.md](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md#data-sources-and-licences).
