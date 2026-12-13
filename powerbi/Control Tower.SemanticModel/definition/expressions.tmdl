@@ -34,7 +34,7 @@ expression GetJson =
 	annotation PBI_NavigationStepName = Navigation
 
 /// Which store orders can be packed by the next ship day, and which part stops the others (GET /hrct/api/v1/packing,
-/// version 1.2.0 of the application). Four tables are read from this answer.
+/// version 1.2.0 of the application or newer). Four tables are read from this answer.
 expression 'Packing answer' = GetJson("hrct/api/v1/packing")
 	lineageTag: 81a8f3ff-86be-5093-9690-f79741a72f6e
 

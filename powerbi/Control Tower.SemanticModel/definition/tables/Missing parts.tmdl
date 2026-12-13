@@ -16,12 +16,13 @@ table 'Missing parts'
 		isHidden
 		lineageTag: 613e36fb-c82e-57c8-87a8-87a288723e36
 
-	/// The supplier that can deliver the missing units in time, with the price. Spare capacity, days and prices are this entry's own example data.
+	/// The supplier that can deliver the missing units in time, with the price and the last day to order: the ship day minus the days
+	/// the delivery takes. Spare capacity, days and prices are this entry's own, made-up data.
 	measure 'Last resort' =
 			IF (
 			    ISEMPTY ( 'Missing parts' ),
 			    "No part is missing.",
-			    "If no truck comes by " & MAX ( Packing[Ship day name] ) & ": "
+			    "Last resort, if no truck will be here by " & MAX ( Packing[Ship day name] ) & ": "
 			        & CONCATENATEX (
 			            'Missing parts',
 			            SWITCH (
@@ -30,6 +31,7 @@ table 'Missing parts'
 			                'Missing parts'[Backup in time] = 0,
 			                    'Missing parts'[Backup] & " can deliver " & FORMAT ( 'Missing parts'[Backup units], "#,0" ) & " " & 'Missing parts'[Full name] & ", but only on " & FORMAT ( 'Missing parts'[Backup arrives], "ddd, d mmm" ),
 			                'Missing parts'[Backup] & " can deliver " & FORMAT ( 'Missing parts'[Backup units], "#,0" ) & " " & 'Missing parts'[Full name] & " in " & 'Missing parts'[Backup days] & " days for USD " & FORMAT ( 'Missing parts'[Backup cost], "#,0.00" )
+			                        & " (order by " & FORMAT ( MAX ( Packing[Ship day] ) - 'Missing parts'[Backup days], "dddd" ) & ")"
 			            ),
 			            "; "
 			        ) & "."

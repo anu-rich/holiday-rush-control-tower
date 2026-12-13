@@ -11,7 +11,7 @@ orders that wait for it, and decide whom to call.
 1. Install [Power BI Desktop](https://www.microsoft.com/en-us/download/details.aspx?id=58494): free, Windows, November 2026 or later.
 2. Open [`Control Tower.pbix`](Control%20Tower.pbix) with a double click. The data is in the file: no login, no SCO needed.
 3. *Home > Refresh > Data* reads the [online demo](https://holiday-rush.developer.iris-cloud.app/) again. The first time, Power BI asks
-   how to connect: choose *Anonymous*, then *Connect*. If that first refresh ends with an error, refresh once more. The report needs version 1.2.0 of the application.
+   how to connect: choose *Anonymous*, then *Connect*. If that first refresh ends with an error, refresh once more. The report needs version 1.2.0 of the application or newer.
 
 **Your own installation** (the three commands of the main README): press the arrow under *Home > Transform data*, choose *Edit
 parameters*, set `SCO address` to `http://localhost:52773`, `SCO user` to `superuser` and `SCO password` to `SYS`, press *OK*, then
