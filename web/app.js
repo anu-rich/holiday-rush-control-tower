@@ -263,7 +263,11 @@ function renderWhatIf() {
   cells(document.getElementById('whatif-days'), answer.days, (day, i) => {
     const button = el('button', { type: 'button', 'aria-pressed': String(i === whatIf.day), title: 'The orders due by ' + day.shipDayName + ', ' + day.shipDay,
       text: day.shipDayName.slice(0, 3) + ' ' + Number(day.shipDay.slice(8)) });
-    button.addEventListener('click', () => { whatIf.day = i; renderWhatIf(); });
+    button.addEventListener('click', () => {
+      whatIf.day = i;
+      renderWhatIf();
+      document.querySelectorAll('#whatif-days button')[i].focus();   // the row is drawn again: a keyboard stays where it was
+    });
     return el('th', { scope: 'col' }, [button]);
   });
   cells(document.getElementById('whatif-without'), answer.days, (day, i) => el('td', { class: i === whatIf.day ? 'on' : '', text: fmt.format(day.blocked) }));
