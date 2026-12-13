@@ -36,6 +36,12 @@ function showError(e) {
 
 const STATUS_TEXT = { act: 'Act', watch: 'Watch', ok: 'OK' };
 
+// two sister entries go deeper into these lines: their online demos
+const DEEPER = {
+  stock: { text: 'Lot by lot: FEFO Picker, online demo', href: 'https://fefo-picker.developer.iris-cloud.app/' },
+  humidity: { text: 'Rack by rack: Humidity Guard, online demo', href: 'https://humidity-guard.developer.iris-cloud.app/' },
+};
+
 function tileValue(t) {
   if (t.value === '' || t.value === null || t.value === undefined) return '–';
   if (t.unit === 'USD') return usd.format(t.value);
@@ -179,6 +185,8 @@ function renderLine(line) {
     meta.append(el('span', { text: 'SCO is raising the issue; reload in a minute to close it' }));
   }
   meta.append(el('a', { href: line.how, text: 'How this is computed' }));
+  const deeper = DEEPER[line.kind];
+  if (deeper) meta.append(el('a', { href: deeper.href, target: '_blank', rel: 'noopener', text: deeper.text }));
   body.append(meta);
   if (line.issue && line.issue.uid) {
     const open = el('button', { type: 'button', class: 'secondary open-close', text: 'Close with a note' });
