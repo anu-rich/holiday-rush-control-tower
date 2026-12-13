@@ -1,7 +1,7 @@
 # Holiday Rush Control Tower
 
 23 of the 140 store orders due to ship by Monday cannot be packed, because 50 packs of candy canes are missing.
-Control Tower shows Sam which orders, which trucks can still bring them, whom to call, and who could deliver instead.
+Control Tower shows Sam which orders, which trucks can still bring the missing packs, whom to call, and who could deliver instead.
 
 [![CI](https://github.com/anu-rich/holiday-rush-control-tower/actions/workflows/ci.yml/badge.svg)](https://github.com/anu-rich/holiday-rush-control-tower/actions/workflows/ci.yml)
 ![IPM module 1.2.0](https://img.shields.io/badge/IPM_module-1.2.0-blue) ![MIT](https://img.shields.io/badge/licence-MIT-green)

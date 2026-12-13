@@ -40,7 +40,7 @@
     <table>
       <thead><tr><th></th><th>Line</th><th>Raised by</th><th>One issue per</th><th>The amount</th></tr></thead>
       <tbody>
-        <tr><td>1</td><td>Store orders wait for a part</td><td>KPI <code>HRCTPartsBlocking</code> on cube <code>HRCTBasketPlan</code></td><td>part</td><td>value of the store orders that wait for it</td></tr>
+        <tr><td>1</td><td>Store orders wait for a part</td><td>KPI <code>HRCTPartsBlocking</code> on cube <code>HRCTBasketPlan</code></td><td>part</td><td>value of the baskets still to ship in the orders that wait for it</td></tr>
         <tr><td>2</td><td>Pack and chase late store orders</td><td>KPI <code>HRCTOrdersToChase</code> on cube <code>HRCTSiteRisk</code></td><td>warehouse location</td><td>value of the store orders past the committed delivery date</td></tr>
         <tr><td>3</td><td>Call a supplier</td><td>KPI <code>HRCTSuppliersToCall</code> on cube <code>HRCTSupplierRisk</code></td><td>supplier</td><td>value of its open purchase orders due in the next 7 days</td></tr>
         <tr><td>4</td><td>Damp air</td><td>an external-event issue created through SCO's Data API</td><td>damp spell</td><td>purchase value of the cookies, candy and snacks in the building that can still ship</td></tr>

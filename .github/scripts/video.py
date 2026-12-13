@@ -115,7 +115,7 @@ def record(out):
         # 1. Sam's page
         film.goto(BASE + '/hrct/ui/', page.locator('#lines li'))
         film.caption('23 of the 140 store orders due to ship by Monday cannot be packed: 50 packs of candy canes are missing.', 8)
-        film.caption('Sam, the warehouse manager, sees it in the first sentence, with the trucks that can still bring them and, as the last resort, another supplier.', 9)
+        film.caption('Sam, the warehouse manager, sees it in the first sentence, with the trucks that can still bring the missing packs and, as the last resort, another supplier.', 9)
         film.caption('Five figures for Friday, Dec 11: suppliers, expiring stock, the orders due, revenue against plan, damp air.', 8)
         film.show(page.locator('#h-today'), '"Today" starts with what stops today\'s baskets. Every line is an issue in Supply Chain Orchestrator.', 7)
         blocked = page.locator('li.line').first
