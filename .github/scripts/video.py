@@ -119,7 +119,7 @@ def record(out):
         film.caption('Five figures for Friday, Dec 11: suppliers, expiring stock, the orders due, revenue against plan, damp air.', 8)
         film.show(page.locator('#h-today'), '"Today" starts with what stops today\'s baskets. Every line is an issue in Supply Chain Orchestrator.', 7)
         blocked = page.locator('li.line').first
-        film.show(blocked, 'Line 1: one truck with 440 packs is overdue and 55 km away: call them first. The next, with 430, is promised for today. Last resort: buy 50.', 11, 'center')
+        film.show(blocked, 'Line 1: one truck with 440 packs is overdue and 55 km away: call them first. The next, with 430, is promised for today. Last resort: order 50 elsewhere by Saturday.', 11, 'center')
 
         # 2. The supplier call in Streamlit
         blocked.locator('a.call-link').click()
@@ -127,7 +127,7 @@ def record(out):
         film.wait(1.5)
         film.caption('The supplier call for Cocoa Ridge Chocolatiers: IRIS BI cubes read live through the IRIS BI REST API, in Streamlit.', 8)
         film.show(page.get_by_text('Late deliveries').first, 'Its record is good: one delivery in ten was late. Today the call is about one truck.', 8)
-        film.show(page.get_by_text('Whom to call').first, 'The decision: call Cocoa Ridge about the truck now; if it will not arrive by Monday, call North Pole Confections.', 10)
+        film.show(page.get_by_text('Whom to call').first, 'The decision: call Cocoa Ridge about the truck now; if it will not be here by Monday, order from North Pole Confections by Saturday.', 10)
         note = page.locator('textarea').first
         film.show(note, 'Sam writes down what was agreed and closes the SCO issue with this note.', 1, 'center')
         note.click()

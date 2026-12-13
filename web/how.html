@@ -80,8 +80,9 @@
       <dt>Who can deliver instead</dt><dd>the last resort, after the trucks: a supplier from this application's own, made-up dataset
         of spare capacity that can deliver the part by the ship day (lead time in calendar days) and was late on less than 20
         percent of its own deliveries against the date asked; suppliers of the overdue shipments are left out. The price is its
-        confirmed price per unit times the missing units. When nobody can deliver by the ship day, the page says so and names the
-        supplier with the shortest lead time within 7 days, with the day it would arrive.</dd>
+        confirmed price per unit times the missing units. The last day to order is the ship day minus the lead time: for Monday
+        and 2 days, Saturday. When nobody can deliver by the ship day, the page says so and names the supplier with the shortest
+        lead time within 7 days, with the day it would arrive.</dd>
       <dt>In SCO</dt><dd>the issue KPI <code>HRCTPartsBlocking</code> raises one issue per part that store orders wait for.
         <code>GET /hrct/api/v1/packing</code> returns the whole answer, with the orders that wait.</dd>
     </dl>

@@ -278,8 +278,12 @@ elif line.get('issue'):
         note = 'Called %s about shipment %s (%s %s, promised for %s).' % (
             name, blocking[0]['short'], '{:,}'.format(int(blocking[0]['units'])), blocking[0]['name'],
             datetime.date.fromisoformat(blocking[0]['promised']).strftime('%b %d').replace(' 0', ' '))
-        if blocking[0].get('backup'):
-            note += ' If it does not arrive by %s: %s.' % (blocking[0]['shipDayName'], blocking[0]['backup']['name'])
+        backup = blocking[0].get('backup')
+        if backup:
+            # the last day on which an order still arrives by the ship day; none when it is too late for that
+            last_day = backup.get('orderBy') or ''
+            when = '' if not last_day else ' today' if last_day == sheet['asOf'] else ' by %s' % backup['orderByName']
+            note += ' If it will not be here by %s: order from %s%s.' % (blocking[0]['shipDayName'], backup['name'], when)
     elif backups:
         note += ' If they cannot confirm: %s.' % ', then '.join(b['name'] for b in backups[:2])
     text = box.text_area('Note for SCO issue %s' % uid, value=note, key='note-' + choice, max_chars=2000)

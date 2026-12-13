@@ -38,7 +38,7 @@ Method TestTodayStartsWithWhatStopsShipping()
 	do $$$AssertEquals(today.lines.%Get(1).kpi, "HRCTOrdersToChase", "then the late store orders")
 	do $$$AssertEquals(today.lines.%Get(2).objectId, "SUP-0003", "then the calls, the supplier with the overdue truck first")
 	do $$$AssertEquals(today.headline, "23 of the 140 store orders due to ship by Monday cannot be packed: 50 Candy Canes (12 ct) are missing.")
-	do $$$AssertEquals(today.headlineDetail, "Shipment d9882c88 from Cocoa Ridge Chocolatiers carries 440 and was promised for Dec 9: call them first. Shipment a4d7b9fc from Golden Oven Bakery carries 430 and is promised for today (carrier's ETA Dec 13). Last resort, if neither arrives by Monday: North Pole Confections can deliver 50 in 2 days for USD 132.")
+	do $$$AssertEquals(today.headlineDetail, "Shipment d9882c88 from Cocoa Ridge Chocolatiers carries 440 and was promised for Dec 9: call them first. Shipment a4d7b9fc from Golden Oven Bakery carries 430 and is promised for today (carrier's ETA Dec 13). Last resort, if neither will be here by Monday: North Pole Confections can deliver 50 in 2 days for USD 132; order by Saturday.")
 }
 
 Method TestHeadline()
@@ -61,6 +61,27 @@ Method TestHeadline()
 	do $$$AssertEquals(##class(HRCT.Actions).When("2026-12-09", "2026-12-11"), "Dec 9")
 	do $$$AssertEquals(##class(HRCT.Actions).Usd(132), "132")
 	do $$$AssertEquals(##class(HRCT.Actions).Usd(1974.58), "1,974.58")
+}
+
+/// Who waits until the ship day orders too late: the last resort names the last day to order, the ship
+/// day minus the lead time. Today is called today, and no day is named when it is too late.
+Method TestLastDayToOrder()
+{
+	set friday = $zdateh("2026-12-11", 3), monday = friday + 3
+	do $$$AssertEquals(##class(HRCT.Metrics).OrderDay(monday, 1, friday), friday + 2, "1 day: order by Sunday")
+	do $$$AssertEquals(##class(HRCT.Metrics).OrderDay(monday, 2, friday), friday + 1, "2 days: order by Saturday")
+	do $$$AssertEquals(##class(HRCT.Metrics).OrderDay(monday, 3, friday), friday, "3 days: order today")
+	do $$$AssertEquals(##class(HRCT.Metrics).OrderDay(monday, 4, friday), "", "4 days: too late for Monday")
+	set packing = {"asOf":"2026-12-11", "shipDayName":"Monday"}
+	set part = {"name":"Ribbon", "missing":3, "shipments":[], "backup":{"name":"Other", "covers":3, "leadTimeDays":3, "cost":9, "inTime":true, "orderBy":"2026-12-11", "orderByName":"Friday"}}
+	do $$$AssertEquals(##class(HRCT.Actions).LastResort(part, packing, 0), "No shipment with it is promised by Monday: Other can deliver 3 in 3 days for USD 9; order today.")
+	set part.backup = {"name":"Other", "covers":2, "leadTimeDays":1, "cost":6.5, "inTime":true, "orderBy":"2026-12-13", "orderByName":"Sunday"}
+	do $$$AssertEquals(##class(HRCT.Actions).LastResort(part, packing, 1), "Last resort, if it will not be here by Monday: Other can deliver 2 of the 3 in 1 day for USD 6.50; order by Sunday.")
+	// the dataset on other days: the same supplier needs 2 days
+	for pair = "2026-12-11:by Saturday.", "2026-12-12:today.", "2026-12-14:", "2026-12-18:by Saturday.", "2026-12-19:today." {
+		set packing = ##class(HRCT.Metrics).Packing($piece(pair, ":", 1)), text = ##class(HRCT.Actions).LastResort(packing.parts.%Get(0), packing, 2)
+		do $$$AssertEquals($piece(text, "; order ", 2), $piece(pair, ":", 2), $piece(pair, ":", 1)_": "_text)
+	}
 }
 
 Method TestStatesOfTheActionCubes()

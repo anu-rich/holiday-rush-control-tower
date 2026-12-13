@@ -457,8 +457,8 @@ ClassMethod When(date As %String, asOf As %String = "") As %String [ CodeMode = 
 $select((date '= "") && (date = asOf):"today", 1:..Short(date))
 }
 
-/// What to do when no truck brings the part: the supplier that can deliver the missing units.
-/// <var>trucks</var> is the number of trucks named before it (0, 1 or 2).
+/// What to do when no truck brings the part: the supplier that can deliver the missing units, and the
+/// last day to order them. <var>trucks</var> is the number of trucks named before it (0, 1 or 2).
 ClassMethod LastResort(part As %DynamicObject, packing As %DynamicObject, trucks As %Integer = 0) As %String
 {
 	set b = part.backup
@@ -467,8 +467,15 @@ ClassMethod LastResort(part As %DynamicObject, packing As %DynamicObject, trucks
 	if 'b.inTime {
 		quit "No other supplier can deliver by "_packing.shipDayName_". The earliest is "_b.name_": "_amount_" on "_b.arrivesName_", "_..Short(b.arrives)_", for USD "_..Usd(b.cost)_"."
 	}
-	set lead = $select(trucks = 2:"Last resort, if neither arrives by "_packing.shipDayName, trucks = 1:"Last resort, if it does not arrive by "_packing.shipDayName, 1:"No shipment with it is promised by "_packing.shipDayName)
-	quit lead_": "_b.name_" can deliver "_amount_" in "_b.leadTimeDays_" "_..Plural(b.leadTimeDays, "day")_" for USD "_..Usd(b.cost)_"."
+	set lead = $select(trucks = 2:"Last resort, if neither will be here by "_packing.shipDayName, trucks = 1:"Last resort, if it will not be here by "_packing.shipDayName, 1:"No shipment with it is promised by "_packing.shipDayName)
+	quit lead_": "_b.name_" can deliver "_amount_" in "_b.leadTimeDays_" "_..Plural(b.leadTimeDays, "day")_" for USD "_..Usd(b.cost)_..OrderBy(b, packing.asOf)_"."
+}
+
+/// "; order by Saturday", or "; order today" when that is the as-of date: the last day on which an order
+/// to the backup supplier still arrives by the ship day. "" when it is too late for that.
+ClassMethod OrderBy(backup As %DynamicObject, asOf As %String) As %String [ CodeMode = expression ]
+{
+$select(backup.orderBy = "":"", backup.orderBy = asOf:"; order today", 1:"; order by "_backup.orderByName)
 }
 
 /// Group 1: store orders that cannot be packed because a part is short, one line per part.
@@ -673,7 +680,7 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 		set b = h.backup
 		if $isobject(b) && b.inTime {
 			set amount = $select(b.covers < h.missing:..N(b.covers)_" of the "_..N(h.missing), 1:..N(b.covers))
-			do steps.%Push("Last resort, if no shipment with "_h.name_" arrives by "_h.shipDayName_", call "_b.name_" ("_..Record(b)_"): it can deliver "_amount_" in "_b.leadTimeDays_" "_..Plural(b.leadTimeDays, "day")_" for USD "_..Usd(b.cost)_".")
+			do steps.%Push("Last resort, if no shipment with "_h.name_" will be here by "_h.shipDayName_", call "_b.name_" ("_..Record(b)_"): it can deliver "_amount_" in "_b.leadTimeDays_" "_..Plural(b.leadTimeDays, "day")_" for USD "_..Usd(b.cost)_..OrderBy(b, asOf)_".")
 		} elseif $isobject(b) {
 			set amount = $select(b.covers < h.missing:..N(b.covers)_" of the "_..N(h.missing), 1:..N(b.covers))
 			do steps.%Push("No other supplier can deliver "_h.name_" by "_h.shipDayName_": ask "_name_" for a firm arrival time. The earliest other supplier is "_b.name_" ("_..Record(b)_"): "_amount_" on "_b.arrivesName_", "_..Short(b.arrives)_", for USD "_..Usd(b.cost)_".")

@@ -7,8 +7,12 @@ as of 2026-12-11.
 """
 import os
 import unittest
+from unittest import mock
 
+import streamlit as st
 from streamlit.testing.v1 import AppTest
+
+import hrctapi
 
 PAGES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'pages')
 
@@ -68,7 +72,25 @@ class SupplierCallPageTest(unittest.TestCase):
         self.assertIn('23 store orders due to ship by Monday wait for 50 of them', errors)
         self.assertTrue(at.text_area, 'a note can be written for the SCO issue')
         self.assertIn('Called Cocoa Ridge Chocolatiers about shipment d9882c88 (440 Candy Canes (12 ct), promised for Dec 9). '
-                      'If it does not arrive by Monday: North Pole Confections.', at.text_area[0].value)
+                      'If it will not be here by Monday: order from North Pole Confections by Saturday.', at.text_area[0].value)
+
+    def test_the_note_says_by_when_to_order(self):
+        """The last day on which an order to the other supplier still arrives by the ship day: today when that
+        is today, and no day when it is too late for the ship day."""
+        sheet = hrctapi.call_sheet('SUP-0003')
+        backup = sheet['supplier']['blocking'][0]['backup']
+        self.assertEqual((backup['orderBy'], backup['orderByName']), ('2026-12-12', 'Saturday'))
+        for day, day_name, when in (('2026-12-13', 'Sunday', ' by Sunday'), (sheet['asOf'], 'Friday', ' today'), ('', '', '')):
+            backup.update(orderBy=day, orderByName=day_name)
+            st.cache_data.clear()
+            with mock.patch.object(hrctapi, 'call_sheet', return_value=sheet):
+                at = page('supplier_call.py')
+                at.query_params['supplier'] = 'SUP-0003'
+                at.run()
+            self.assertFalse(at.exception, [e.value for e in at.exception])
+            note = at.text_area[0].value
+            self.assertTrue(note.endswith('If it will not be here by Monday: order from North Pole Confections%s.' % when), note)
+        st.cache_data.clear()
 
     def test_every_supplier(self):
         """Each supplier as Sam's page links to it (?supplier=...)."""

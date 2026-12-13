@@ -115,7 +115,7 @@ of that weekend (see [the as-of date](docs/REFERENCE.md#the-as-of-date) for othe
    Candy Canes (12 ct) are missing." Below it, the ways out in order: shipment `d9882c88` from Cocoa Ridge
    Chocolatiers carries 440 and was promised for Dec 9, call them first; shipment `a4d7b9fc` from Golden
    Oven Bakery carries 430 and is promised for today (carrier's ETA Dec 13); the last resort, if neither
-   arrives by Monday, is North Pole Confections, 50 in 2 days for USD 132.
+   will be here by Monday, is North Pole Confections, 50 in 2 days for USD 132: order by Saturday.
 2. **Five figures** answer "how are we doing?":
    - supplier deliveries that kept the promised date: **59.6 %** (994 of 1,667). Against the date CrunchCo
      asked for it is 82.8 %, and there two suppliers stand out: Prairie Crunch Snacks (40.4 % late) and
@@ -130,8 +130,8 @@ of that weekend (see [the as-of date](docs/REFERENCE.md#the-as-of-date) for othe
    1. **23 store orders wait for 50 Candy Canes** (USD 1,975 of baskets still to ship). All ten trucks
       that carry them are looked at. Named: the overdue one (Cocoa Ridge, 440, promised for Dec 9, 55 km
       away, call them first) and the next one (Golden Oven, 430, promised for today, carrier's ETA Dec 13,
-      98 km away); four more are promised by Monday. Last resort, if neither arrives: North Pole
-      Confections, 50 in 2 days for USD 132.
+      98 km away); four more are promised by Monday. Last resort, if neither will be here by Monday: North
+      Pole Confections, 50 in 2 days for USD 132; order by Saturday.
    2. **Pack the 82 late store orders today; chase 87 that are on trucks**: stock covers all 82; the
       87 are with UPS (36), DHL (26) and FedEx (25), 70 past the carrier's ETA.
    3. **Call Cocoa Ridge Chocolatiers**, about that truck. Its record is good (10.5 % late); the call is

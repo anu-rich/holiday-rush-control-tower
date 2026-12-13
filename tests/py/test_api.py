@@ -75,6 +75,11 @@ def day_name(date):
     return datetime.date.fromisoformat(date).strftime('%A')
 
 
+def order_by(as_of, backup):
+    """The end of a sentence about a backup supplier that is in time: the last day to order from it."""
+    return '; order today.' if backup['orderBy'] == as_of else '; order by %s.' % day_name(backup['orderBy'])
+
+
 class ApplicationTest(unittest.TestCase):
 
     def test_health(self):
@@ -399,7 +404,7 @@ class TodayTest(unittest.TestCase):
         self.assertEqual(self.today['headline'], '23 of the 140 store orders due to ship by Monday cannot be packed: 50 Candy Canes (12 ct) are missing.')
         self.assertEqual(self.today['headlineDetail'], 'Shipment d9882c88 from Cocoa Ridge Chocolatiers carries 440 and was promised for Dec 9: '
                          'call them first. Shipment a4d7b9fc from Golden Oven Bakery carries 430 and is promised for today (carrier\'s ETA Dec 13). '
-                         'Last resort, if neither arrives by Monday: North Pole Confections can deliver 50 in 2 days for USD 132.')
+                         'Last resort, if neither will be here by Monday: North Pole Confections can deliver 50 in 2 days for USD 132; order by Saturday.')
         self.assertEqual(self.today['packing']['shipDay'], '2026-12-14')
         line = self.today['lines'][0]
         self.assertEqual(line['title'], '23 store orders wait for 50 Candy Canes (12 ct)')
@@ -408,7 +413,7 @@ class TodayTest(unittest.TestCase):
                          'promised for Dec 9, carrier\'s ETA Dec 8, 55 km (34 miles) away: call them first. Next: shipment a4d7b9fc from Golden Oven '
                          'Bakery with 430, promised for today, carrier\'s ETA Dec 13, 98 km (61 miles) away. 4 more shipments with 747 are promised '
                          'by Monday.')
-        self.assertEqual(line['backup'], 'Last resort, if neither arrives by Monday: North Pole Confections can deliver 50 in 2 days for USD 132.')
+        self.assertEqual(line['backup'], 'Last resort, if neither will be here by Monday: North Pole Confections can deliver 50 in 2 days for USD 132; order by Saturday.')
         self.assertEqual(line['moneyLabel'], 'baskets still to ship in the store orders that wait')
         # every truck that carries the part was looked at: the two that are named, four more by Monday, four later
         trucks = oracle.packing(ASOF)['parts'][0]['shipments']
@@ -539,12 +544,30 @@ class SupplierCallSheetTest(unittest.TestCase):
         self.assertEqual(steps[0], 'Call Cocoa Ridge Chocolatiers now about shipment d9882c88: 440 Candy Canes (12 ct), promised for Dec 9, '
                          '2 days overdue, last position 55 km (34 miles) from the warehouse. 23 store orders due to ship by Monday wait for 50 Candy Canes (12 ct).')
         self.assertTrue(steps[1].startswith('Ask about shipment 313fe7b5 too: 160 Candy Canes (12 ct), promised for Dec 14, carrier\'s ETA Dec 12, 337 km'), steps[1])
-        self.assertEqual(steps[2], 'Last resort, if no shipment with Candy Canes (12 ct) arrives by Monday, call North Pole Confections (on time for 94 percent of the dates asked, '
-                         '56 percent of its own promises): it can deliver 50 in 2 days for USD 132.')
+        self.assertEqual(steps[2], 'Last resort, if no shipment with Candy Canes (12 ct) will be here by Monday, call North Pole Confections (on time for 94 percent of the dates asked, '
+                         '56 percent of its own promises): it can deliver 50 in 2 days for USD 132; order by Saturday.')
         self.assertTrue(steps[3].startswith('Also confirm the 14 open purchase orders due Dec 12-18 (USD 39,985'), steps[3])
         self.assertEqual(len(steps), 4)
         self.assertEqual([(b['uid'][:8], b['productId']) for b in sheet['supplier']['blocking']], [('d9882c88', 'PART001')])
         self.assertIsNotNone(sheet['line'], 'the supplier line has its SCO issue')
+
+    def test_the_last_day_to_order(self):
+        """The step about another supplier names the last day to order it: the ship day minus the lead time,
+        today when that is today, and no day when it is too late for the ship day."""
+        endings = {}
+        for as_of in ('2026-12-11', '2026-12-12', '2026-12-14', '2026-12-18', '2026-12-19', '2026-12-25'):
+            for part in oracle.packing(as_of)['parts']:
+                name = oracle.products()[part['productId']]['Name']
+                steps = get('/suppliers/%s?asOf=%s' % (part['shipments'][0]['supplierId'], as_of))['decision']['steps']
+                if part['backup'] and part['backup']['inTime']:
+                    step = next(s for s in steps if s.startswith('Last resort, if no shipment with %s will be here by ' % name))
+                    self.assertTrue(step.endswith(order_by(as_of, part['backup'])), (as_of, step))
+                    endings[as_of] = step.rsplit('; ', 1)[1]
+                else:
+                    step = next(s for s in steps if s.startswith('No other supplier ') and name in s)
+                    self.assertNotIn('; order', step, as_of)
+        self.assertEqual(endings, {'2026-12-11': 'order by Saturday.', '2026-12-12': 'order today.', '2026-12-18': 'order by Saturday.',
+                                   '2026-12-19': 'order today.', '2026-12-25': 'order by Saturday.'})
 
     def test_both_dates(self):
         """On time against the date asked and against the supplier's own promise, for every supplier."""
