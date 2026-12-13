@@ -2,9 +2,9 @@
 
     python3 .github/scripts/video.py OUTPUT_DIR
 
-Needs Playwright with Chromium and ffmpeg. One browser tab walks through Sam's page, the Streamlit
-supplier call and the IRIS BI dashboard in Streamlit, closes the Cocoa Ridge Chocolatiers issue with a
-note and shows it handled. Captions are drawn over the page while it is recorded. Playwright's
+Needs Playwright with Chromium and ffmpeg. One browser tab walks through Sam's page with its "what if",
+the Streamlit supplier call and the IRIS BI dashboard in Streamlit, closes the Cocoa Ridge Chocolatiers
+issue with a note and shows it handled. Captions are drawn over the page while it is recorded. Playwright's
 recording is then encoded as H.264 MP4, 1280x720, no audio, low frame rate; the script fails if the
 video is longer than 5 minutes or larger than 9 MB.
 """
@@ -114,9 +114,20 @@ def record(out):
 
         # 1. Sam's page
         film.goto(BASE + '/hrct/ui/', page.locator('#lines li'))
+        page.locator('#whatif').wait_for(state='visible', timeout=60000)
         film.caption('23 of the 140 store orders due to ship by Monday cannot be packed: 50 packs of candy canes are missing.', 8)
-        film.caption('Sam, the warehouse manager, sees it in the first sentence, with the trucks that can still bring the missing packs and, as the last resort, another supplier.', 9)
-        film.caption('Five figures for Friday, Dec 11: suppliers, expiring stock, the orders due, revenue against plan, damp air.', 8)
+        film.caption('Sam, the warehouse manager, sees it in the first sentence, with the trucks that can still bring the missing packs and, as the last resort, another supplier.', 8)
+        film.caption('What if the overdue truck arrives? All 23 orders ship by Monday. By Thursday the next part runs short: 6 orders wait for gingerbread cookies.', 10)
+        packs = page.locator('#packs')
+        packs.click()
+        packs.press('Control+A')
+        page.keyboard.type('20', delay=250)
+        page.get_by_text('10 of the 23 waiting orders ship by Monday').first.wait_for(timeout=30000)
+        film.caption('Only 20 packs? 10 of the 23 orders ship, and 13 wait. The table counts them for the next five ship days.', 9)
+        page.get_by_role('button', name='North Pole Confections: 50').click()
+        page.get_by_text('by Tuesday 5 orders wait').first.wait_for(timeout=30000)
+        film.caption('The last resort, 50 packs from another supplier, saves Monday only: by Tuesday 5 orders wait again.', 8)
+        film.show(page.locator('#tiles'), 'Five figures for Friday, Dec 11: suppliers, expiring stock, the orders due, revenue against plan, damp air.', 7)
         film.show(page.locator('#h-today'), '"Today" starts with what stops today\'s baskets. Every line is an issue in Supply Chain Orchestrator.', 7)
         blocked = page.locator('li.line').first
         film.show(blocked, 'Line 1: one truck with 440 packs is overdue and 55 km away: call them first. The next, with 430, is promised for today. Last resort: order 50 elsewhere by Saturday.', 11, 'center')
