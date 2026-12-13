@@ -92,12 +92,11 @@
         nothing else arrives in between. The units of a truck count from the first ship day on which it can be here. The list has
         the orders that ship, in the order they are packed. An order that gets its parts now can take the last ones that an order
         behind it was going to use: that one is listed too, as an order that would wait instead.
-        The line under the answer gives the next shortage: the first day on which orders wait although the units are here. If another
-        part stops them, the line names the truck that brings it, picked like the trucks above: overdue first, then promised by
-        that day, the nearer one first, and only one that can be here by then. That is the second call; the last row of the table
-        counts this truck too.
         <code>GET /hrct/api/v1/what-if?packs=20</code>, or <code>?shipment=</code> with the id of a shipment, returns the whole
         answer.</dd>
+      <dt>The next shortage</dt><dd>the first day on which orders wait although the units are here. If another part stops them, the page
+        names the truck that brings it, picked like the trucks above: overdue first, then promised by that day, the nearer one
+        first, and only one that can be here by then. That is the second call. The last row of the table counts this truck too.</dd>
       <dt>In SCO</dt><dd>the issue KPI <code>HRCTPartsBlocking</code> raises one issue per part that store orders wait for.
         <code>GET /hrct/api/v1/packing</code> returns the whole answer, with the orders that wait.</dd>
     </dl>
@@ -116,7 +115,7 @@
       <dt>Call today</dt><dd>a supplier that was late for the date asked on 20 percent or more of its deliveries and has purchase
         orders that are not Closed with a requested delivery date 1 to 7 days after the as-of date; or a supplier, whatever its
         record, with an overdue shipment that carries a part store orders wait for (see above); or the supplier whose truck brings
-        the part that runs short next (see "What if more arrive"). In the list the overdue shipment that stops the next ship day
+        the part that runs short next (see "The next shortage"). In the list the overdue shipment that stops the next ship day
         comes first, then the truck of the next shortage, then the others by the value of the orders due. The line lists the two
         products with the most units due.</dd>
       <dt>Backup</dt><dd>for every part due from a supplier, the supplier to call if it cannot confirm: another supplier that has
