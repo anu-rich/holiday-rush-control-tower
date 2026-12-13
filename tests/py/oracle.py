@@ -23,6 +23,10 @@ Rules, for an as-of date D (calendar days, times compared as written in the file
   when there is none, the one with the shortest lead time within 7 days, marked as too late.
 - A truck covers 800 km of road a day, and the road is 1.2 times the straight line: the earliest day a
   shipment can be here is D plus the whole days of that drive.
+- What if N more units of a missing part arrive by the next ship day: the same rules with N units more
+  in stock, for the next ship day and the four after it. A later ship day has all orders due by then and
+  the lots of today that can still ship then. The units of a shipment count from the ship day on or
+  after the earliest day it can be here.
 - Ship today: lots with 22 to 28 days left that have 21 or fewer left on the ship day. The last day of
   such a lot: the last working day with more than 21 days left; D when no working day is left.
 - A lot is in stock when its quantity is above 0. Days left = expiration date - D. Expired: 0 or
@@ -384,6 +388,103 @@ def packing(as_of):
         'packableWithMissing': len(_allocate(orders, need, more)[0]),
         'stores': len({due[o]['CustomerId'] for o in short}), 'parts': parts,
         'blockedOrders': [o for o in orders if o in short]}
+
+
+def _ship_days(as_of, days):
+    out = [ship_day(as_of)]
+    while len(out) < days:
+        out.append(ship_day(out[-1].isoformat()))
+    return out
+
+
+_open_orders = {}
+
+
+def open_orders():
+    """Every store order with something left to ship and a committed ship date, in the order they are
+    served: [(id, ship by, {part: units it needs}, value still to ship)]. Read once."""
+    if not _open_orders:
+        shipped = collections.Counter()
+        for r in rows('salesShipmentLines.csv'):
+            shipped[r['OrderLineId']] += float(r['Quantity'])
+        recipe = collections.defaultdict(collections.Counter)
+        for r in rows('BOM.csv'):
+            if r['Is Alternate'].strip().upper() not in ('YES', 'TRUE', '1'):
+                recipe[r['ProductId']][r['ItemId']] += float(r['Quantity'])
+        orders = {o['ID']: o for o in rows('salesOrders.csv') if o['Status'] in ('Open', 'PartialShip') and _day(o['CommittedShipDate'])}
+        need, value = {}, collections.Counter()
+        for line in rows('salesOrderLines.csv'):
+            left = float(line['Quantity']) - shipped[line['ID']]
+            if line['OrderId'] in orders and left > 0:
+                value[line['OrderId']] += float(line['Value']) / float(line['Quantity']) * left
+                wants = need.setdefault(line['OrderId'], collections.Counter())
+                for part, n in (recipe[line['ProductId']] or {line['ProductId']: 1}).items():
+                    wants[part] += n * left
+        served = sorted(need, key=lambda o: (_day(orders[o]['CommittedShipDate']), _day(orders[o]['RequestedDeliveryDate']) or datetime.date.min, o))
+        _open_orders['list'] = [(o, _day(orders[o]['CommittedShipDate']), need[o], value[o]) for o in served]
+        _open_orders['lots'] = [(r['ProductId'], float(r['Quantity']), _day(r['ExpirationDate'])) for r in rows('productInventory.csv')
+                                if float(r['Quantity'] or 0) > 0 and r['ExpirationDate'].strip()]
+    return _open_orders['list']
+
+
+def _waiting(ship, part=None, units=0):
+    """The orders due by a ship day that cannot be packed, with so many more units of one part:
+    [(id, parts it is short of)] in the order they are served."""
+    orders = [o for o in open_orders() if o[1] <= ship]
+    stock = collections.Counter({part: units} if part else {})
+    for p, quantity, expires in _open_orders['lots']:
+        if (expires - ship).days > SHIP_WINDOW_DAYS:
+            stock[p] += quantity
+    out = []
+    for o, _, wants, _ in orders:
+        short = [p for p, n in wants.items() if stock[p] < n]
+        if short:
+            out.append((o, short))
+        else:
+            stock.subtract(wants)
+    return out
+
+
+def what_if(as_of, packs=0, shipment=None, part=None, days=5):
+    """What ships with so many more units of a missing part (or with what a shipment carries of it), per
+    ship day: {part, packs, days: [{shipDay, due, blocked, blockedValue, missing, packs, ships, shipsValue,
+    displaced, displacedValue, stillBlocked, stillBlockedValue, stillMissing}]}; ships and displaced are
+    order ids in the order they are served, stillMissing is [(part, units)] for the orders that wait with
+    the units. The part: the one whose waiting orders are worth the most."""
+    worth = {o: value for o, _, _, value in open_orders()}
+    ship_days = _ship_days(as_of, days)
+
+    def stopping(waiting):
+        """The parts that stop these orders, the one that stops the most money first."""
+        stops = collections.Counter()
+        for o, short in waiting:
+            for p in short:
+                stops[p] += worth[o]
+        return sorted(stops, key=lambda p: (-stops[p], p))
+    part = part or stopping(_waiting(ship_days[0]))[0]
+    truck = None
+    if shipment:
+        truck = next(s for p in packing(as_of)['parts'] if p['productId'] == part for s in p['shipments'] if s['uid'] == shipment)
+        packs = truck['units']
+    out = []
+    for ship in ship_days:
+        units = 0 if truck and truck['earliest'] > ship.isoformat() else packs
+        waiting = _waiting(ship, part, units)
+        before, after = [o for o, _ in _waiting(ship)], [o for o, _ in waiting]
+        ships, displaced = [o for o in before if o not in after], [o for o in after if o not in before]
+        due = [o for o in open_orders() if o[1] <= ship]
+
+        def short_of(p):
+            """What all orders due need of a part, minus the lots of today that can still ship."""
+            return (sum(wants[p] for _, _, wants, _ in due)
+                    - sum(q for lot, q, expires in _open_orders['lots'] if lot == p and (expires - ship).days > SHIP_WINDOW_DAYS))
+        row = {'shipDay': ship.isoformat(), 'due': len(due), 'blocked': len(before), 'packs': units, 'missing': max(0, short_of(part)),
+               'ships': ships, 'displaced': displaced, 'stillBlocked': len(after),
+               'stillMissing': [(p, short_of(p) - (units if p == part else 0)) for p in stopping(waiting)]}
+        for name, orders in (('blockedValue', before), ('shipsValue', ships), ('displacedValue', displaced), ('stillBlockedValue', after)):
+            row[name] = round(sum(worth[o] for o in orders), 2)
+        out.append(row)
+    return {'part': part, 'packs': packs, 'days': out}
 
 
 # ---------------------------------------------------------------- the application's own dataset

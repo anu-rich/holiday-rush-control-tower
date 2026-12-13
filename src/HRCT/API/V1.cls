@@ -11,6 +11,7 @@ Include %occInclude
 /// <tr><td>GET /python[?asOf=YYYY-MM-DD]</td><td>Embedded Python facts and a shelf-life summary computed in Python</td></tr>
 /// <tr><td>GET /today</td><td>Sam's action list, what stops today's shipping first; every line is one SCO issue</td></tr>
 /// <tr><td>GET /packing[?asOf=YYYY-MM-DD]</td><td>the store orders due by the next ship day: which can be packed, which part stops the others, the shipments that carry it and who can deliver instead</td></tr>
+/// <tr><td>GET /what-if?packs=N or ?shipment=UID[&amp;part=ID][&amp;days=1..5][&amp;asOf=YYYY-MM-DD]</td><td>which waiting store orders ship if N more units of the missing part, or those of a shipment, arrive by the next ship day; for that day and the ship days after it</td></tr>
 /// <tr><td>POST /actions/{uid}/close</td><td>close a line's SCO issue with a note: {"note":"..."}</td></tr>
 /// <tr><td>GET /tiles</td><td>the five tiles with exact figures</td></tr>
 /// <tr><td>GET /kpis</td><td>this application's SCO Business KPI values, read through SCO's Analytics API</td></tr>
@@ -33,6 +34,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 <Route Url="/python" Method="GET" Call="Python"/>
 <Route Url="/today" Method="GET" Call="Today"/>
 <Route Url="/packing" Method="GET" Call="Packing"/>
+<Route Url="/what-if" Method="GET" Call="WhatIf"/>
 <Route Url="/actions/:uid/close" Method="POST" Call="CloseAction"/>
 <Route Url="/tiles" Method="GET" Call="Tiles"/>
 <Route Url="/kpis" Method="GET" Call="Kpis"/>
@@ -149,6 +151,18 @@ ClassMethod Packing() As %Status
 	set override = ..Param("asOf")
 	if (override '= "") && (##class(HRCT.AsOf).Resolve(override) = "") quit ..Fail(..#HTTP400BADREQUEST, "asOf must be YYYY-MM-DD or today")
 	quit ..Reply(##class(HRCT.Metrics).Packing(override))
+}
+
+/// What ships if more units of the missing part arrive (<method>HRCT.Actions.WhatIf</method>).
+ClassMethod WhatIf() As %Status
+{
+	set override = ..Param("asOf"), packs = ..Param("packs"), part = ..Param("part"), shipment = ..Param("shipment"), days = ..Param("days")
+	if (override '= "") && (##class(HRCT.AsOf).Resolve(override) = "") quit ..Fail(..#HTTP400BADREQUEST, "asOf must be YYYY-MM-DD or today")
+	if (packs '= "") && '$match(packs, "[0-9]{1,6}") quit ..Fail(..#HTTP400BADREQUEST, "packs must be a whole number, 0 to 999999")
+	if (days '= "") && '$match(days, "[1-5]") quit ..Fail(..#HTTP400BADREQUEST, "days must be 1 to 5")
+	set data = ##class(HRCT.Actions).WhatIf(override, +packs, part, shipment, $select(days = "":5, 1:+days))
+	if '$isobject(data) quit ..Fail(..#HTTP404NOTFOUND, "No store order due by the next ship day waits for this part"_$select(shipment '= "":", or no shipment "_$extract(shipment, 1, 64)_" with it is on the way", 1:""))
+	quit ..Reply(data)
 }
 
 ClassMethod CloseAction(uid As %String) As %Status

@@ -64,6 +64,7 @@ Base URL `http://localhost:52773/hrct/api/v1`, Basic authentication, JSON in and
 |---|---|
 | `GET /today` | the first sentence and the action list; each line has its amount, what the amount is, and its SCO issue |
 | `GET /packing?asOf=` | the store orders due by the next ship day: which can be packed, which part stops the others, the shipments that carry it, who can deliver instead, and the orders that wait |
+| `GET /what-if?packs=20`, `?shipment={uid}`, `&days=1..5`, `&asOf=` | the waiting orders that ship if 20 more units of the missing part, or those of that shipment, arrive by the next ship day, in the order they are packed and with their value; the orders that would wait instead; what is still missing; for that day and the four ship days after it |
 | `POST /actions/{uid}/close` | closes the line's SCO issue with `{"note":"..."}` as the comment |
 | `GET /tiles` | the five tiles with exact figures |
 | `GET /kpis` | this application's SCO Business KPI values, read through SCO's Analytics API |

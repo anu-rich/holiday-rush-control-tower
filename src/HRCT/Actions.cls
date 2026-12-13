@@ -77,8 +77,8 @@ ClassMethod Qualifies(kpi As %String, objectId As %String, asOf As %String = "")
 	quit 0
 }
 
-/// The list: {asOf, generatedAt, headline, headlineDetail, packing: {...}, totalAtRisk, lines: [...],
-/// handled: [...]}. Each line has rank, group (1 to 6, see the class description), kpi, objectType,
+/// The list: {asOf, generatedAt, headline, headlineDetail, packing: {..., options: [...]}, totalAtRisk,
+/// lines: [...], handled: [...]}. Each line has rank, group (1 to 6, see the class description), kpi, objectType,
 /// objectId, title, text, money, moneyLabel, units, how, and issue {uid, severity, status} (null
 /// while SCO has not raised it yet).
 ClassMethod Today(asOf As %String = "") As %DynamicObject
@@ -106,7 +106,7 @@ ClassMethod Today(asOf As %String = "") As %DynamicObject
 	set result = {"asOf":(asOf), "generatedAt":($zdatetime($horolog, 3)), "lines":[], "handled":[], "links":{"supplierCall":(##class(HRCT.Setup).StreamlitUrl())}}
 	set result.headline = ..Headline(packing, .detail), result.headlineDetail = detail
 	set result.packing = {"shipDay":(packing.shipDay), "shipDayName":(packing.shipDayName), "due":(packing.due), "packable":(packing.packable),
-		"blocked":(packing.blocked), "blockedValue":(packing.blockedValue), "packableWithMissing":(packing.packableWithMissing)}
+		"blocked":(packing.blocked), "blockedValue":(packing.blockedValue), "packableWithMissing":(packing.packableWithMissing), "options":(..Options(packing))}
 	set (rank, total) = 0, group = ""
 	for {
 		set group = $order(ranked(group))
@@ -151,13 +151,7 @@ ClassMethod Headline(packing As %DynamicObject, Output detail As %String) As %St
 	set detail = ""
 	if 'packing.due quit "No store orders are due to ship by "_packing.shipDayName_"."
 	if 'packing.blocked quit "All "_..N(packing.due)_" store orders due to ship by "_packing.shipDayName_" can be packed."
-	set n = packing.parts.%Size(), parts = ""
-	for i = 0:1:$select(n > 2:1, 1:n - 1) {
-		set part = packing.parts.%Get(i)
-		set parts = parts_$select(i = 0:"", n = 2:" and ", 1:", ")_..N(part.missing)_" "_part.name
-	}
-	if n > 2 set parts = parts_" and "_(n - 2)_" more "_..Plural(n - 2, "part")
-	set head = ..N(packing.blocked)_" of the "_..N(packing.due)_" store orders due to ship by "_packing.shipDayName_" cannot be packed: "_parts_" are missing."
+	set head = ..N(packing.blocked)_" of the "_..N(packing.due)_" store orders due to ship by "_packing.shipDayName_" cannot be packed: "_..MissingParts(packing.parts)_" are missing."
 	set part = packing.parts.%Get(0), trucks = 0
 	do ..Trucks(part, .overdue, .next)
 	if $isobject(overdue) {
@@ -172,6 +166,76 @@ ClassMethod Headline(packing As %DynamicObject, Output detail As %String) As %St
 	}
 	set detail = detail_..LastResort(part, packing, trucks)
 	quit head
+}
+
+/// "50 Candy Canes (12 ct)", "3 Ribbon and 1,200 Cocoa" or "3 Ribbon, 1,200 Cocoa and 1 more part" for
+/// parts with a name and the units missing.
+ClassMethod MissingParts(parts As %DynamicArray) As %String
+{
+	set n = parts.%Size(), text = ""
+	for i = 0:1:$select(n > 2:1, 1:n - 1) {
+		set part = parts.%Get(i)
+		set text = text_$select(i = 0:"", n = 2:" and ", 1:", ")_..N(part.missing)_" "_part.name
+	}
+	if n > 2 set text = text_" and "_(n - 2)_" more "_..Plural(n - 2, "part")
+	quit text
+}
+
+/// The ways out that the first sentence names, for the what-if below it: the shipments (the overdue one,
+/// then the next one promised by the ship day) and the supplier that can still deliver by the ship day.
+/// [{shipment, short, supplierId, supplierName, units}]; shipment is null for the supplier.
+ClassMethod Options(packing As %DynamicObject) As %DynamicArray
+{
+	set list = [], part = packing.parts.%Get(0)
+	if '$isobject(part) quit list
+	do ..Trucks(part, .overdue, .next)
+	for ship = overdue, next {
+		if '$isobject(ship) continue
+		do list.%Push({"shipment":(ship.uid), "short":(ship.short), "supplierId":(ship.supplierId), "supplierName":(ship.supplierName), "units":(ship.units)})
+	}
+	set b = part.backup
+	if $isobject(b) && b.inTime do list.%Push({"shipment":null, "short":"", "supplierId":(b.supplierId), "supplierName":(b.name), "units":(b.covers)})
+	quit list
+}
+
+/// The what-if below the first sentence: <method>HRCT.Metrics.WhatIf</method>, with a "sentence" for every
+/// ship day and, in "next", the first later ship day on which orders wait although all of the first
+/// day's can ship. "" when <method>HRCT.Metrics.WhatIf</method> has no answer.
+ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %String = "", shipmentId As %String = "", days As %Integer = 5) As %DynamicObject
+{
+	set data = ##class(HRCT.Metrics).WhatIf(asOf, packs, productId, shipmentId, days)
+	if '$isobject(data) quit ""
+	set data.next = "", (clear, last) = "", iter = data.days.%GetIterator()
+	while iter.%GetNext(.k, .day) {
+		set day.sentence = ..WhatIfSentence(day, data.shipment), last = day.shipDayName
+		if k = 0 set clear = (day.packs > 0) && 'day.stillBlocked
+		if (k = 0) || 'clear || (data.next '= "") || 'day.stillBlocked continue
+		set data.next = "Next shortage if nothing else arrives: by "_day.shipDayName_" "_..N(day.stillBlocked)_" "_..Plural(day.stillBlocked, "order")_" "_$select(day.stillBlocked = 1:"waits", 1:"wait")_" for "_..MissingParts(day.stillMissing)_"."
+	}
+	if clear && (data.next = "") && (data.days.%Size() > 1) set data.next = "Then no order due by "_last_" waits."
+	quit data
+}
+
+/// "10 of the 23 waiting orders ship by Monday, USD 545; 13 wait for 30 Candy Canes (12 ct)." for one ship
+/// day of the what-if.
+ClassMethod WhatIfSentence(day As %DynamicObject, shipment As %DynamicObject) As %String
+{
+	set by = "by "_day.shipDayName, ships = day.ships.%Size(), out = day.displaced.%Size(), still = day.stillBlocked
+	if 'day.blocked quit "No order due "_by_" waits."
+	if 'day.packs {
+		set text = ..N(day.blocked)_" "_..Plural(day.blocked, "order")_" due "_by_" "_$select(day.blocked = 1:"waits", 1:"wait")_", USD "_$fnumber(day.blockedValue, ",", 0)
+		if $isobject(shipment) set text = "Shipment "_shipment.short_" cannot be here before "_..Short(shipment.earliest)_"; "_text
+		quit text_"."
+	}
+	if 'still quit $select(day.blocked = 1:"The waiting order ships ", 1:"All "_..N(day.blocked)_" waiting orders ship ")_by_", USD "_$fnumber(day.shipsValue, ",", 0)_"."
+	if 'ships {
+		set text = "None of the "_..N(day.blocked)_" waiting orders can ship "_by
+	} else {
+		set text = ..N(ships)_" of the "_..N(day.blocked)_" waiting orders "_$select(ships = 1:"ships ", 1:"ship ")_by_", USD "_$fnumber(day.shipsValue, ",", 0)
+	}
+	set text = text_"; "_..N(still)_" "_$select(still = 1:"waits", 1:"wait")_" for "_..MissingParts(day.stillMissing)
+	if out set text = text_", "_..N(out)_" of them because "_$select(out = 1:"an order ahead of it now ships", 1:"orders ahead of them now ship")
+	quit text_"."
 }
 
 /// Every action that qualifies on the as-of date, with its text and money, handled or not.

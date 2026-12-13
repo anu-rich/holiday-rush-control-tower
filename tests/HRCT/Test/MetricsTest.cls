@@ -125,6 +125,55 @@ Method TestPacking()
 	do $$$AssertEquals(##class(HRCT.Metrics).Km("", "40.2,-76.7"), "")
 }
 
+/// The what-if has no rule of its own: without units it is Packing, with the missing units every order that
+/// waits ships. The figures are worked out from the contest files (tests/py/oracle.py computes them too).
+Method TestWhatIf()
+{
+	set packing = ##class(HRCT.Metrics).Packing(..#ASOF)
+	set none = ##class(HRCT.Metrics).WhatIf(..#ASOF), day = none.days.%Get(0)
+	do $$$AssertEquals(none.productId, "PART001", "the part that stops the most money")
+	do $$$AssertEquals(none.name, "Candy Canes (12 ct)")
+	do $$$AssertEquals(..Days(none, "shipDay"), "2026-12-14,2026-12-15,2026-12-16,2026-12-17,2026-12-18", "the next five ship days")
+	do $$$AssertEquals(..Days(none, "due"), "140,151,160,173,181")
+	do $$$AssertEquals(..Days(none, "blocked"), "23,28,32,45,51", "orders that wait if nothing arrives")
+	do $$$AssertEquals(..Days(none, "missing"), "50,62,67,89,104")
+	do $$$AssertEquals(day.blockedValue, packing.blockedValue, "the first day is Packing")
+	do $$$AssertEquals(day.ships.%Size() + day.displaced.%Size(), 0, "no units, no change")
+	set all = ##class(HRCT.Metrics).WhatIf(..#ASOF, 50), day = all.days.%Get(0)
+	do $$$AssertEquals(..Days(all, "stillBlocked"), "0,5,9,22,28", "50 units are enough for Monday only")
+	do $$$AssertEquals(day.ships.%Size(), 23)
+	do $$$AssertEquals(day.shipsValue, 1974.58)
+	do $$$AssertEquals(day.ships.%Get(0).orderId, packing.blockedOrders.%Get(0).orderId, "the first to ship is the first that waits")
+	set truck = ##class(HRCT.Metrics).WhatIf(..#ASOF, , , "d9882c88")
+	do $$$AssertEquals(truck.packs, 440, "the units of the overdue shipment")
+	do $$$AssertEquals(..Days(truck, "stillBlocked"), "0,0,0,6,12", "with the truck another part runs short on Thursday")
+	set day = truck.days.%Get(4)
+	do $$$AssertEquals(day.stillMissing.%Size(), 1)
+	do $$$AssertEquals(day.stillMissing.%Get(0).productId, "PART004", "Gingerbread Cookies")
+	do $$$AssertEquals(day.stillMissing.%Get(0).missing, 28)
+	do $$$AssertEquals(day.displaced.%Size(), 2, "two orders wait because orders ahead of them now ship")
+	do $$$AssertEquals(day.displacedValue, 279.95)
+	set ten = ##class(HRCT.Metrics).WhatIf(..#ASOF, 10)
+	do $$$AssertEquals(..Days(ten, "stillBlocked"), "19,24,28,41,47")
+	do $$$AssertEquals(ten.days.%Get(0).ships.%Size(), 5)
+	do $$$AssertEquals(ten.days.%Get(0).displaced.%Size(), 1)
+	set far = ##class(HRCT.Metrics).WhatIf(..#ASOF, , , "cbe56f78")
+	do $$$AssertEquals(..Days(far, "packs"), "0,0,210,210,210", "3,443 km away: it does not count before Wednesday, Dec 16")
+	do $$$AssertEquals(..Days(far, "stillBlocked"), "23,28,0,6,12")
+	do $$$AssertEquals(##class(HRCT.Metrics).WhatIf(..#ASOF, , , "no-such"), "", "no such shipment with the part")
+	do $$$AssertEquals(##class(HRCT.Metrics).WhatIf(..#ASOF, 5, "PART002"), "", "no order waits for this part")
+	do $$$AssertEquals(##class(HRCT.Metrics).WhatIf("2026-12-09", 5), "", "no order waits on this date")
+	do $$$AssertEquals(##class(HRCT.Metrics).WhatIf(..#ASOF, 5, , , 1).days.%Size(), 1, "one ship day when asked for one")
+}
+
+/// One field of every ship day of a what-if, separated by commas.
+ClassMethod Days(data As %DynamicObject, field As %String) As %String
+{
+	set list = "", iter = data.days.%GetIterator()
+	while iter.%GetNext(.k, .day) { set list = list_$select(k:",", 1:"")_day.%Get(field) }
+	quit list
+}
+
 /// Backups come from the own dataset (spare capacity in SCO's ProductionCapacity object); the values
 /// below are worked out from the dataset files (tests/py/oracle.py computes them independently).
 Method TestBackups()

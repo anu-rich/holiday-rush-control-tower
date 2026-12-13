@@ -559,6 +559,109 @@ ClassMethod Allocate(ByRef order, ByRef need, ByRef stock, Output packed, Output
 	}
 }
 
+/// What <method>Packing</method> and <method>WhatIf</method> count with, read from SC_Data: the lots
+/// (lots(part, expiration day) = units), the store orders whose committed ship date is on or before
+/// <var>lastDay</var> (due(order) = $lb(committed ship day, requested delivery day, customer)), the units
+/// each still needs (need(order, part)) and the value of its baskets still to ship (value(order)).
+/// Days are in $HOROLOG format.
+ClassMethod Demand(lastDay As %Integer, Output lots, Output due, Output need, Output value) [ Private ]
+{
+	kill lots, due, need, value
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT productId, quantity, expirationDate FROM SC_Data.ProductInventory WHERE quantity > 0")
+	while rs.%Next() {
+		set p = rs.%Get("productId"), day = ##class(HRCT.Util.SQL).Day(rs.%Get("expirationDate"))
+		if (p = "") || (day = "") continue
+		set lots(p, day) = $get(lots(p, day)) + rs.%Get("quantity")
+	}
+	// recipes
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT productId, itemId, quantity, isAlternate FROM SC_Data.BOM")
+	while rs.%Next() {
+		set p = rs.%Get("productId"), c = rs.%Get("itemId")
+		if (p = "") || (c = "") || (+rs.%Get("isAlternate") = 1) continue
+		set recipe(p, c) = $get(recipe(p, c)) + rs.%Get("quantity")
+	}
+	// what has left already, per order line
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT salesOrderLineId, quantityShipped FROM SC_Data.SalesShipmentLine")
+	while rs.%Next() {
+		set line = rs.%Get("salesOrderLineId")
+		if line '= "" set shipped(line) = $get(shipped(line)) + rs.%Get("quantityShipped")
+	}
+	// orders due and what each still needs
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, customerId, committedShipDate, requestedDeliveryDate FROM SC_Data.SalesOrder WHERE orderStatus IN ('Open', 'PartialShip')")
+	while rs.%Next() {
+		set o = rs.%Get("uid"), committed = ##class(HRCT.Util.SQL).Day(rs.%Get("committedShipDate"))
+		if (o = "") || (committed = "") || (committed > lastDay) continue
+		set due(o) = $listbuild(committed, +##class(HRCT.Util.SQL).Day(rs.%Get("requestedDeliveryDate")), rs.%Get("customerId"))
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, salesOrderId, productId, quantity, ""value"" AS amount FROM SC_Data.SalesOrderLine")
+	while rs.%Next() {
+		set o = rs.%Get("salesOrderId"), p = rs.%Get("productId"), line = rs.%Get("uid"), quantity = +rs.%Get("quantity")
+		if (o = "") || (p = "") || (quantity <= 0) continue
+		if '$data(due(o)) continue
+		set left = quantity - $select(line = "":0, 1:+$get(shipped(line)))
+		if left <= 0 continue
+		set value(o) = $get(value(o)) + ((rs.%Get("amount") / quantity) * left)
+		if $data(recipe(p)) {
+			set c = ""
+			for {
+				set c = $order(recipe(p, c), 1, units)
+				quit:c=""
+				set need(o, c) = $get(need(o, c)) + (units * left)
+			}
+		} else {
+			set need(o, p) = $get(need(o, p)) + left
+		}
+	}
+}
+
+/// Units of every part in the lots that can ship on <var>shipDay</var>: they expire more than the ship
+/// window (21 days) after it.
+ClassMethod Usable(ByRef lots, shipDay As %Integer, Output usable) [ Private ]
+{
+	kill usable
+	set window = ##class(HRCT.AsOf).ShipWindowDays(), p = ""
+	for {
+		set p = $order(lots(p))
+		quit:p=""
+		set day = shipDay + window
+		for {
+			set day = $order(lots(p, day), 1, units)
+			quit:day=""
+			set usable(p) = $get(usable(p)) + units
+		}
+	}
+}
+
+/// The orders due by <var>shipDay</var> in the order they are served, order(1..order): by committed ship
+/// date, requested delivery date and id.
+ClassMethod Queue(ByRef due, ByRef need, shipDay As %Integer, Output order) [ Private ]
+{
+	kill order
+	set o = ""
+	for {
+		set o = $order(need(o))
+		quit:o=""
+		if $listget(due(o), 1) > shipDay continue
+		set seq($listget(due(o), 1), $listget(due(o), 2), o) = ""
+	}
+	set order = 0, a = ""
+	for {
+		set a = $order(seq(a))
+		quit:a=""
+		set b = ""
+		for {
+			set b = $order(seq(a, b))
+			quit:b=""
+			set o = ""
+			for {
+				set o = $order(seq(a, b, o))
+				quit:o=""
+				set order = order + 1, order(order) = o
+			}
+		}
+	}
+}
+
 /// Which store orders can be packed, and which part stops the others (the contest's "baskets can't
 /// be packed"). The ship day is the next working day after the as-of date. A store order is due
 /// when its status is Open or PartialShip, its committed ship date is on or before the ship day and
@@ -585,75 +688,9 @@ ClassMethod Packing(asOf As %String = "") As %DynamicObject
 	set asOf = ##class(HRCT.AsOf).Date(asOf), today = $zdateh(asOf, 3)
 	set shipDay = ..ShipDay(today), window = ##class(HRCT.AsOf).ShipWindowDays()
 	do ..Products(.info, .cost)
-	// lots that can still ship on the ship day
-	set rs = ##class(HRCT.Util.SQL).Run("SELECT productId, quantity, expirationDate FROM SC_Data.ProductInventory WHERE quantity > 0")
-	while rs.%Next() {
-		set p = rs.%Get("productId"), day = ##class(HRCT.Util.SQL).Day(rs.%Get("expirationDate"))
-		if (p = "") || (day = "") || ((day - shipDay) <= window) continue
-		set usable(p) = $get(usable(p)) + rs.%Get("quantity")
-	}
-	// recipes
-	set rs = ##class(HRCT.Util.SQL).Run("SELECT productId, itemId, quantity, isAlternate FROM SC_Data.BOM")
-	while rs.%Next() {
-		set p = rs.%Get("productId"), c = rs.%Get("itemId")
-		if (p = "") || (c = "") || (+rs.%Get("isAlternate") = 1) continue
-		set recipe(p, c) = $get(recipe(p, c)) + rs.%Get("quantity")
-	}
-	// what has left already, per order line
-	set rs = ##class(HRCT.Util.SQL).Run("SELECT salesOrderLineId, quantityShipped FROM SC_Data.SalesShipmentLine")
-	while rs.%Next() {
-		set line = rs.%Get("salesOrderLineId")
-		if line '= "" set shipped(line) = $get(shipped(line)) + rs.%Get("quantityShipped")
-	}
-	// orders due and what each still needs
-	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, customerId, committedShipDate, requestedDeliveryDate FROM SC_Data.SalesOrder WHERE orderStatus IN ('Open', 'PartialShip')")
-	while rs.%Next() {
-		set o = rs.%Get("uid"), committed = ##class(HRCT.Util.SQL).Day(rs.%Get("committedShipDate"))
-		if (o = "") || (committed = "") || (committed > shipDay) continue
-		set due(o) = $listbuild(committed, +##class(HRCT.Util.SQL).Day(rs.%Get("requestedDeliveryDate")), rs.%Get("customerId"))
-	}
-	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, salesOrderId, productId, quantity, ""value"" AS amount FROM SC_Data.SalesOrderLine")
-	while rs.%Next() {
-		set o = rs.%Get("salesOrderId"), p = rs.%Get("productId"), line = rs.%Get("uid"), quantity = +rs.%Get("quantity")
-		if (o = "") || (p = "") || (quantity <= 0) continue
-		if '$data(due(o)) continue
-		set left = quantity - $select(line = "":0, 1:+$get(shipped(line)))
-		if left <= 0 continue
-		set value(o) = $get(value(o)) + ((rs.%Get("amount") / quantity) * left)
-		if $data(recipe(p)) {
-			set c = ""
-			for {
-				set c = $order(recipe(p, c), 1, units)
-				quit:c=""
-				set need(o, c) = $get(need(o, c)) + (units * left)
-			}
-		} else {
-			set need(o, p) = $get(need(o, p)) + left
-		}
-	}
-	// the order in which they are served
-	set o = ""
-	for {
-		set o = $order(need(o))
-		quit:o=""
-		set seq($listget(due(o), 1), $listget(due(o), 2), o) = ""
-	}
-	set order = 0, a = ""
-	for {
-		set a = $order(seq(a))
-		quit:a=""
-		set b = ""
-		for {
-			set b = $order(seq(a, b))
-			quit:b=""
-			set o = ""
-			for {
-				set o = $order(seq(a, b, o))
-				quit:o=""
-				set order = order + 1, order(order) = o
-			}
-		}
-	}
+	do ..Demand(shipDay, .lots, .due, .need, .value)
+	do ..Usable(.lots, shipDay, .usable)
+	do ..Queue(.due, .need, shipDay, .order)
 	do ..Allocate(.order, .need, .usable, .packed, .short)
 	set (dueValue, packable, packableValue, blocked, blockedValue, late, lateValue, latePackable) = 0
 	set (firstBlocked, lastBlocked) = "", blockedOrders = []
@@ -822,6 +859,134 @@ ClassMethod Packing(asOf As %String = "") As %DynamicObject
 		"stores":(+stores), "blockedFrom":($select(firstBlocked = "":"", 1:$zdate(firstBlocked, 3))),
 		"blockedTo":($select(lastBlocked = "":"", 1:$zdate(lastBlocked, 3))),
 		"parts":(parts), "blockedOrders":(blockedOrders)
+	}
+}
+
+/// What ships if more units of a missing part are in the building by the next ship day: the answer for that
+/// day and for the ship days after it (<var>days</var> in all). There is no rule of its own: the orders,
+/// recipes, lots and the order of serving are those of <method>Packing</method>, allocated once without the
+/// units and once with them. A later ship day has all the orders due by then and the lots in the
+/// building today that can still ship then: nothing leaves and nothing else arrives in between.
+/// <p><var>productId</var>: by default the part whose waiting orders are worth the most on the next ship
+/// day. <var>shipmentId</var>, the uid of a shipment on the way with that part (or its first 8 characters),
+/// takes the place of <var>packs</var>: the units it carries count from the first ship day on which it can
+/// be here ("earliest" of <method>Packing</method>).</p>
+/// <p>"ships" are the orders that wait without the units and can be packed with them, in the order they are
+/// served; "displaced" those that can be packed without the units and wait with them, because an older
+/// order gets its parts now and takes the last units of some part. "stillMissing" are the parts that
+/// stop the orders that wait with the units, the one that stops the most money first.</p>
+/// {asOf, productId, name, packs, shipment: {uid, short, supplierId, supplierName, units, earliest} or null,
+/// days: [{shipDay, shipDayName, due, blocked, blockedValue, missing, packs, ships: [{orderId, customerId,
+/// customer, committedShipDate, units, value}], shipsValue, displaced: [the same], displacedValue,
+/// stillBlocked, stillBlockedValue, stillMissing: [{productId, name, missing}]}]}, or "" when no order due
+/// by the next ship day waits for the part, or the shipment does not carry it.
+ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %String = "", shipmentId As %String = "", days As %Integer = 5) As %DynamicObject
+{
+	set asOf = ##class(HRCT.AsOf).Date(asOf), shipDay(1) = ..ShipDay($zdateh(asOf, 3))
+	for d = 2:1:days { set shipDay(d) = ..ShipDay(shipDay(d - 1)) }
+	do ..Demand(shipDay(days), .lots, .due, .need, .value)
+	do ..Usable(.lots, shipDay(1), .usable)
+	do ..Queue(.due, .need, shipDay(1), .order)
+	do ..Allocate(.order, .need, .usable, .packed, .short)
+	do ..Stopped(.short, .value, .worth, .byWorth)
+	if productId = "" {
+		set v = $order(byWorth(""))
+		if v '= "" set productId = $order(byWorth(v, ""))
+	}
+	if (productId = "") || '$data(worth(productId)) quit ""
+	set truck = ""
+	if shipmentId '= "" {
+		set parts = ..Cached("Packing", asOf).parts.%GetIterator()
+		while parts.%GetNext(.k, .part) {
+			if part.productId '= productId continue
+			set ships = part.shipments.%GetIterator()
+			while ships.%GetNext(.j, .ship) {
+				if (ship.uid '= shipmentId) && (ship.short '= shipmentId) continue
+				set truck = {"uid":(ship.uid), "short":(ship.short), "supplierId":(ship.supplierId), "supplierName":(ship.supplierName), "units":(ship.units), "earliest":(ship.earliest)}
+			}
+		}
+		if '$isobject(truck) quit ""
+		set packs = truck.units
+	}
+	set rs = ##class(HRCT.Util.SQL).Run("SELECT uid, name FROM SC_Data.Product")
+	while rs.%Next() { set names(rs.%Get("uid")) = rs.%Get("name") }
+	set result = {"asOf":(asOf), "productId":(productId), "name":($get(names(productId))), "packs":(+packs), "shipment":null, "days":[]}
+	if $isobject(truck) set result.shipment = truck
+	for d = 1:1:days {
+		do ..Usable(.lots, shipDay(d), .usable)
+		do ..Queue(.due, .need, shipDay(d), .order)
+		do ..Allocate(.order, .need, .usable, .packed)
+		set extra = +packs
+		if $isobject(truck) && (truck.earliest '= "") && ($zdateh(truck.earliest, 3) > shipDay(d)) set extra = 0
+		kill more, needed
+		merge more = usable
+		set more(productId) = $get(more(productId)) + extra
+		do ..Allocate(.order, .need, .more, .packedMore, .short)
+		set (blocked, blockedValue, shipsValue, displacedValue, still, stillValue) = 0, ships = [], displaced = []
+		for i = 1:1:order {
+			set o = order(i), v = +$get(value(o)), before = $data(packed(o)), after = $data(packedMore(o)), c = ""
+			for {
+				set c = $order(need(o, c), 1, units)
+				quit:c=""
+				set needed(c) = $get(needed(c)) + units
+			}
+			if 'before set blocked = blocked + 1, blockedValue = blockedValue + v
+			if 'after set still = still + 1, stillValue = stillValue + v
+			if before = after continue
+			set row = {"orderId":(o), "customerId":($listget(due(o), 3)), "customer":(..Lookup("customerName", $listget(due(o), 3))),
+				"committedShipDate":($zdate($listget(due(o), 1), 3)), "units":(+$get(need(o, productId))), "value":(..Money(v))}
+			if after {
+				do ships.%Push(row)
+				set shipsValue = shipsValue + v
+			} else {
+				do displaced.%Push(row)
+				set displacedValue = displacedValue + v
+			}
+		}
+		set missing = $get(needed(productId)) - $get(usable(productId)), stillMissing = []
+		do ..Stopped(.short, .value, .worth, .byWorth)
+		set v = ""
+		for {
+			set v = $order(byWorth(v))
+			quit:v=""
+			set c = ""
+			for {
+				set c = $order(byWorth(v, c))
+				quit:c=""
+				do stillMissing.%Push({"productId":(c), "name":($get(names(c))), "missing":(needed(c) - $get(more(c)))})
+			}
+		}
+		do result.days.%Push({
+			"shipDay":($zdate(shipDay(d), 3)), "shipDayName":(..DayName(shipDay(d))), "due":(+order),
+			"blocked":(blocked), "blockedValue":(..Money(blockedValue)), "missing":($select(missing > 0:missing, 1:0)), "packs":(extra),
+			"ships":(ships), "shipsValue":(..Money(shipsValue)), "displaced":(displaced), "displacedValue":(..Money(displacedValue)),
+			"stillBlocked":(still), "stillBlockedValue":(..Money(stillValue)), "stillMissing":(stillMissing)
+		})
+	}
+	quit result
+}
+
+/// The parts that stop orders, from the <var>short</var> of <method>Allocate</method>: worth(part) = value of
+/// the orders it stops, byWorth(-value, part) for the part that stops the most money first.
+ClassMethod Stopped(ByRef short, ByRef value, Output worth, Output byWorth) [ Private ]
+{
+	kill worth, byWorth
+	set o = ""
+	for {
+		set o = $order(short(o))
+		quit:o=""
+		set c = ""
+		for {
+			set c = $order(short(o, c))
+			quit:c=""
+			set worth(c) = $get(worth(c)) + $get(value(o))
+		}
+	}
+	set c = ""
+	for {
+		set c = $order(worth(c), 1, v)
+		quit:c=""
+		set byWorth(-v, c) = ""
 	}
 }
 

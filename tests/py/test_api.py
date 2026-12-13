@@ -12,6 +12,7 @@ import datetime
 import json
 import math
 import os
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -382,6 +383,97 @@ class PackingTest(unittest.TestCase):
     def test_bad_date(self):
         status, _, _ = call('GET', API + '/packing?asOf=2026-13-01')
         self.assertEqual(status, 400)
+
+
+class WhatIfTest(unittest.TestCase):
+    """GET /what-if: which waiting orders ship if more units of the missing part arrive, for the next five ship
+    days, against the oracle, which allocates the raw files again."""
+
+    def check(self, as_of, query, want):
+        start = time.time()
+        got = get('/what-if?asOf=%s&%s' % (as_of, query))
+        self.seconds.append(time.time() - start)
+        where = (as_of, query)
+        self.assertEqual((got['asOf'], got['productId'], got['packs']), (as_of, want['part'], want['packs']), where)
+        self.assertEqual(len(got['days']), 5, where)
+        for day, row in zip(got['days'], want['days']):
+            for name in ('shipDay', 'due', 'blocked', 'missing', 'packs', 'stillBlocked'):
+                self.assertEqual(day[name], row[name], (where, row['shipDay'], name))
+            for name in ('blockedValue', 'shipsValue', 'displacedValue', 'stillBlockedValue'):
+                self.assertAlmostEqual(day[name], row[name], places=2, msg=(where, row['shipDay'], name))
+            for name in ('ships', 'displaced'):
+                self.assertEqual([o['orderId'] for o in day[name]], row[name], (where, row['shipDay'], name, 'in the order they are served'))
+            self.assertEqual([(p['productId'], p['missing']) for p in day['stillMissing']], row['stillMissing'], (where, row['shipDay']))
+            self.assertEqual(day['blocked'] - len(day['ships']) + len(day['displaced']), day['stillBlocked'], where)
+        return got
+
+    def setUp(self):
+        self.seconds = []
+
+    def tearDown(self):
+        if self.seconds:
+            print('\n%d answers of /what-if: %.3f s on average, the slowest %.3f s' % (len(self.seconds), sum(self.seconds) / len(self.seconds), max(self.seconds)))
+            self.assertLess(sum(self.seconds) / len(self.seconds), 0.5, 'a field that answers while you type')
+
+    def test_none_one_some_all_packs_on_seven_dates(self):
+        for as_of in ('2026-12-10', ASOF, '2026-12-14', '2026-12-16', '2026-12-18', '2026-12-21', '2026-12-25'):
+            missing = int(oracle.what_if(as_of)['days'][0]['missing'])
+            for packs in sorted({0, 1, missing // 2, missing - 1, missing, missing + 1, 440}):
+                self.check(as_of, 'packs=%d' % packs, oracle.what_if(as_of, packs))
+
+    def test_every_truck_with_the_part(self):
+        """The units of a truck count from the first ship day on which it can be here."""
+        for as_of in (ASOF, '2026-12-14', '2026-12-18'):
+            for truck in oracle.packing(as_of)['parts'][0]['shipments']:
+                got = self.check(as_of, 'shipment=' + truck['uid'], oracle.what_if(as_of, shipment=truck['uid']))
+                self.assertEqual((got['shipment']['uid'], got['shipment']['units'], got['shipment']['earliest']), (truck['uid'], truck['units'], truck['earliest']))
+                for day in got['days']:
+                    self.assertEqual(day['packs'], truck['units'] if truck['earliest'] <= day['shipDay'] else 0, (as_of, truck['uid'], day['shipDay']))
+
+    def test_the_first_day_is_the_answer_of_packing(self):
+        """Without more units the first day is GET /packing; with the missing ones every order that waits ships."""
+        for as_of in (ASOF, '2026-12-14'):
+            packing, none = get('/packing?asOf=' + as_of), get('/what-if?packs=0&asOf=' + as_of)
+            day, part = none['days'][0], packing['parts'][0]
+            self.assertEqual((day['shipDay'], day['due'], day['blocked'], day['blockedValue'], day['missing'], none['name']),
+                             (packing['shipDay'], packing['due'], packing['blocked'], packing['blockedValue'], part['missing'], part['name']))
+            every = get('/what-if?packs=%d&asOf=%s' % (part['missing'], as_of))['days'][0]
+            self.assertEqual([o['orderId'] for o in every['ships']], [o['orderId'] for o in packing['blockedOrders']])
+            self.assertEqual((every['shipsValue'], every['stillBlocked']), (packing['blockedValue'], 0))
+
+    def test_what_the_page_says(self):
+        """The sentences for Friday, Dec 11, written out."""
+        def says(query):
+            answer = get('/what-if?' + query)
+            return answer['days'][0]['sentence'], answer['next'], [day['stillBlocked'] for day in answer['days']]
+        cookies = 'Next shortage if nothing else arrives: by Thursday 6 orders wait for 15 Gingerbread Cookies (10 ct).'
+        self.assertEqual(says('packs=0'), ('23 orders due by Monday wait, USD 1,975.', '', [23, 28, 32, 45, 51]))
+        self.assertEqual(says('packs=1'), ('1 of the 23 waiting orders ships by Monday, USD 35; 23 wait for 49 Candy Canes (12 ct), 1 of them because an order '
+                                           'ahead of it now ships.', '', [23, 28, 32, 45, 51]))
+        self.assertEqual(says('packs=20'), ('10 of the 23 waiting orders ship by Monday, USD 545; 13 wait for 30 Candy Canes (12 ct).', '', [13, 18, 22, 35, 41]))
+        self.assertEqual(says('packs=50'), ('All 23 waiting orders ship by Monday, USD 1,975.',
+                                            'Next shortage if nothing else arrives: by Tuesday 5 orders wait for 12 Candy Canes (12 ct).', [0, 5, 9, 22, 28]))
+        truck = oracle.packing(ASOF)['parts'][0]['shipments'][0]['uid']
+        self.assertEqual(says('shipment=' + truck), ('All 23 waiting orders ship by Monday, USD 1,975.', cookies, [0, 0, 0, 6, 12]))
+        friday = get('/what-if?shipment=' + truck[:8])['days'][4]
+        self.assertEqual(friday['sentence'], '41 of the 51 waiting orders ship by Friday, USD 3,899; 12 wait for 28 Gingerbread Cookies (10 ct), 2 of them '
+                         'because orders ahead of them now ship.')
+        self.assertEqual(len(friday['displaced']), 2, 'the orders that wait instead are listed')
+        self.assertEqual(says('shipment=cbe56f78'), ('Shipment cbe56f78 cannot be here before Dec 16; 23 orders due by Monday wait, USD 1,975.', '', [23, 28, 0, 6, 12]))
+
+    def test_the_options_of_the_first_sentence(self):
+        """The page offers what its first sentence names: the two trucks and the supplier that is in time."""
+        trucks, backup = oracle.packing(ASOF)['parts'][0]['shipments'][:2], oracle.packing(ASOF)['parts'][0]['backup']
+        options = get('/today')['packing']['options']
+        self.assertEqual([(o['shipment'], o['supplierName'], o['units']) for o in options],
+                         [(trucks[0]['uid'], 'Cocoa Ridge Chocolatiers', 440), (trucks[1]['uid'], 'Golden Oven Bakery', 430), (None, 'North Pole Confections', 50)])
+        self.assertEqual((options[2]['supplierId'], options[2]['units']), (backup['supplierId'], backup['covers']))
+
+    def test_bad_input(self):
+        for query, code in (('packs=-1', 400), ('packs=1.5', 400), ('packs=many', 400), ('packs=1&days=6', 400), ('packs=1&asOf=2026-13-01', 400),
+                            ('shipment=no-such-truck', 404), ('packs=1&part=PART002', 404), ('packs=1&asOf=2026-12-09', 404)):
+            status, _, body = call('GET', API + '/what-if?' + query)
+            self.assertEqual(status, code, (query, body))
 
 
 class TodayTest(unittest.TestCase):

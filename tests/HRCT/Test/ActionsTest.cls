@@ -63,6 +63,29 @@ Method TestHeadline()
 	do $$$AssertEquals(##class(HRCT.Actions).Usd(1974.58), "1,974.58")
 }
 
+/// The sentences of the what-if under the first sentence.
+Method TestWhatIfSentences()
+{
+	set data = ##class(HRCT.Actions).WhatIf("2026-12-11", 20), day = data.days.%Get(0)
+	do $$$AssertEquals(day.sentence, "10 of the 23 waiting orders ship by Monday, USD 545; 13 wait for 30 Candy Canes (12 ct).")
+	do $$$AssertEquals(data.next, "", "the sentence itself says what is missing")
+	set data = ##class(HRCT.Actions).WhatIf("2026-12-11", 50)
+	do $$$AssertEquals(data.days.%Get(0).sentence, "All 23 waiting orders ship by Monday, USD 1,975.")
+	do $$$AssertEquals(data.next, "Next shortage if nothing else arrives: by Tuesday 5 orders wait for 12 Candy Canes (12 ct).")
+	set data = ##class(HRCT.Actions).WhatIf("2026-12-11", , , "d9882c88")
+	do $$$AssertEquals(data.next, "Next shortage if nothing else arrives: by Thursday 6 orders wait for 15 Gingerbread Cookies (10 ct).")
+	do $$$AssertEquals(data.days.%Get(4).sentence, "41 of the 51 waiting orders ship by Friday, USD 3,899; 12 wait for 28 Gingerbread Cookies (10 ct), 2 of them because orders ahead of them now ship.")
+	do $$$AssertEquals(##class(HRCT.Actions).WhatIf("2026-12-11").days.%Get(0).sentence, "23 orders due by Monday wait, USD 1,975.")
+	do $$$AssertEquals(##class(HRCT.Actions).WhatIf("2026-12-11", , , "cbe56f78").days.%Get(0).sentence, "Shipment cbe56f78 cannot be here before Dec 16; 23 orders due by Monday wait, USD 1,975.")
+	// one order, no order, nothing that fits
+	set day = {"shipDayName":"Monday", "blocked":1, "blockedValue":40, "packs":3, "ships":[{}], "shipsValue":40, "displaced":[], "stillBlocked":0, "stillMissing":[]}
+	do $$$AssertEquals(##class(HRCT.Actions).WhatIfSentence(day, ""), "The waiting order ships by Monday, USD 40.")
+	set day = {"shipDayName":"Monday", "blocked":2, "blockedValue":80, "packs":1, "ships":[], "shipsValue":0, "displaced":[], "stillBlocked":2, "stillMissing":[{"name":"Ribbon", "missing":4}, {"name":"Tins", "missing":1}]}
+	do $$$AssertEquals(##class(HRCT.Actions).WhatIfSentence(day, ""), "None of the 2 waiting orders can ship by Monday; 2 wait for 4 Ribbon and 1 Tins.")
+	set day = {"shipDayName":"Monday", "blocked":0, "packs":5, "ships":[], "displaced":[], "stillBlocked":0, "stillMissing":[]}
+	do $$$AssertEquals(##class(HRCT.Actions).WhatIfSentence(day, ""), "No order due by Monday waits.")
+}
+
 /// Who waits until the ship day orders too late: the last resort names the last day to order, the ship
 /// day minus the lead time. Today is called today, and no day is named when it is too late.
 Method TestLastDayToOrder()
