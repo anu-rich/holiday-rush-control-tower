@@ -77,7 +77,9 @@
         ship day, each with its units, promised date, the carrier's ETA and its distance; it counts the other shipments promised
         by the ship day and names those of them that are overdue too, up to four; the ones promised later are not mentioned.
         <code>GET /hrct/api/v1/packing</code> lists all of them. The distance is the straight line from the shipment's last
-        reported position to its destination.</dd>
+        reported position to its destination. At 800 km of road a day, with 1.2 km of road for every km of that line (the rule of
+        the own dataset's lead times), a shipment can be too far away to be here by the ship day: the supplier's call sheet then
+        gives the earliest day and does not count on it for the missing units.</dd>
       <dt>Who can deliver instead</dt><dd>the last resort, after the trucks: a supplier from this application's own, made-up dataset
         of spare capacity that can deliver the part by the ship day (lead time in calendar days) and was late on less than 20
         percent of its own deliveries against the date asked; suppliers of the overdue shipments are left out. The price is its

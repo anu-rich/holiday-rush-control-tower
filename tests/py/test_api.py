@@ -7,6 +7,7 @@ Expected numbers come from tests/py/oracle.py, which reads the contest CSV files
 Test classes run in name order; the ones that change state (Z...) run last.
 """
 import base64
+import collections
 import datetime
 import json
 import math
@@ -562,6 +563,28 @@ class SupplierCallSheetTest(unittest.TestCase):
         self.assertEqual(len(steps), 4)
         self.assertEqual([(b['uid'][:8], b['productId']) for b in sheet['supplier']['blocking']], [('d9882c88', 'PART001')])
         self.assertIsNotNone(sheet['line'], 'the supplier line has its SCO issue')
+
+    def test_only_a_truck_that_can_be_here_covers_the_missing_units(self):
+        """Harvest Hollow's shipment is promised for today, but 3,443 km away: it covers nothing, and the sheet
+        says when it can be here at the earliest. The same for every shipment on the way on other days."""
+        steps = get('/suppliers/SUP-0004')['decision']['steps']
+        self.assertEqual(steps[1], 'On the way, shipment cbe56f78: 210 Candy Canes (12 ct), promised for today, carrier\'s ETA Dec 8, '
+                         '3,443 km (2,139 miles) from the warehouse. 23 store orders due to ship by Monday wait for 50 Candy Canes (12 ct); '
+                         'at 800 km of road a day this shipment cannot be here before Dec 16.')
+        seen = collections.Counter()
+        for as_of in ('2026-12-10', '2026-12-11', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16'):
+            packing = oracle.packing(as_of)
+            for part in packing['parts']:
+                for truck in part['shipments']:
+                    if truck['overdue'] or not truck['byShipDay']:
+                        continue
+                    steps = get('/suppliers/%s?asOf=%s' % (truck['supplierId'], as_of))['decision']['steps']
+                    step = next(s for s in steps if truck['uid'][:8] in s)
+                    too_far = truck['earliest'] > packing['shipDay']
+                    covers = not too_far and truck['units'] >= part['missing'] and truck['eta'] <= packing['shipDay']
+                    self.assertEqual(('cannot be here before' in step, 'would cover them' in step), (too_far, covers), (as_of, step))
+                    seen['too far' if too_far else 'covers' if covers else 'neither'] += 1
+        self.assertEqual(seen, {'too far': 4, 'covers': 12, 'neither': 1})
 
     def test_the_last_day_to_order(self):
         """The step about another supplier names the last day to order it: the ship day minus the lead time,

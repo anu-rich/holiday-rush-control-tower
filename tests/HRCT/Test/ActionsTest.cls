@@ -101,6 +101,24 @@ Method TestOverdueAmongTheOtherShipments()
 	do $$$AssertEquals(##class(HRCT.Actions).MoreTrucks(6, 60, .ships, "Monday"), "6 more shipments with 60: all overdue (aaaaaaa1 from A with 10, aaaaaaa2 from A with 10, aaaaaaa3 from A with 10, aaaaaaa4 from A with 10 and 2 more).")
 }
 
+/// A shipment covers the missing units only when it can be here by the ship day: Harvest Hollow's is promised
+/// for today, but 3,443 km away.
+Method TestOnlyATruckThatCanBeHereCovers()
+{
+	set steps = ##class(HRCT.Actions).CallSheet("SUP-0004", "2026-12-11").decision.steps
+	do $$$AssertEquals(steps.%Get(1), "On the way, shipment cbe56f78: 210 Candy Canes (12 ct), promised for today, carrier's ETA Dec 8, 3,443 km (2,139 miles) from the warehouse. 23 store orders due to ship by Monday wait for 50 Candy Canes (12 ct); at 800 km of road a day this shipment cannot be here before Dec 16.")
+	set ship = {"units":50, "missing":50, "earliest":"2026-12-14", "eta":"2026-12-14", "shipDay":"2026-12-14"}
+	do $$$AssertEquals(##class(HRCT.Actions).Cover(ship), "; this shipment would cover them.", "here on the ship day")
+	set ship.earliest = "", ship.eta = ""
+	do $$$AssertEquals(##class(HRCT.Actions).Cover(ship), "; this shipment would cover them.", "position and ETA not known")
+	set ship.eta = "2026-12-15"
+	do $$$AssertEquals(##class(HRCT.Actions).Cover(ship), ".", "the carrier expects it after the ship day")
+	set ship.earliest = "2026-12-15", ship.eta = "2026-12-12"
+	do $$$AssertEquals(##class(HRCT.Actions).Cover(ship), "; at 800 km of road a day this shipment cannot be here before Dec 15.", "too far away, whatever the ETA")
+	set ship.earliest = "2026-12-11", ship.units = 49
+	do $$$AssertEquals(##class(HRCT.Actions).Cover(ship), ".", "one unit short")
+}
+
 /// The ship-first lots that can wait have a last day each, not "this week": on Friday, Dec 11 the two last
 /// days are Monday and Tuesday.
 Method TestLastDaysInTheStockLine()

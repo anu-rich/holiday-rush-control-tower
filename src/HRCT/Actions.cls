@@ -754,8 +754,7 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 				if h.eta '= "" set step = step_", carrier's ETA "_..Short(h.eta)
 				if h.km '= "" set step = step_", "_..N(h.km)_" km ("_..N(h.miles)_" miles) from the warehouse"
 				set step = step_". "_..N(h.orders)_" store "_..Plural(h.orders, "order")_" due to ship by "_h.shipDayName_" "_$select(h.orders = 1:"waits", 1:"wait")_" for "_..N(h.missing)_" "_h.name
-				set step = step_$select(h.units >= h.missing:"; this shipment would cover them.", 1:".")
-				do all.%Push(step)
+				do all.%Push(step_..Cover(h))
 			}
 		}
 		set steps = all
@@ -776,6 +775,17 @@ ClassMethod CallSheet(supplierId As %String, asOf As %String = "") As %DynamicOb
 		do sheet.%Set("line", "", "null")
 	}
 	quit sheet
+}
+
+/// The end of the call sheet's step about a shipment on the way: "; this shipment would cover them." when it
+/// carries enough units and can be here by the ship day. One that is too far away for that covers nothing:
+/// "; at 800 km of road a day this shipment cannot be here before Dec 16." Nothing is said of one that
+/// carries too few, or that the carrier itself expects after the ship day.
+ClassMethod Cover(ship As %DynamicObject) As %String
+{
+	if ship.earliest ] ship.shipDay quit "; at "_##class(HRCT.Metrics).#TRUCKDAYKM_" km of road a day this shipment cannot be here before "_..Short(ship.earliest)_"."
+	if (ship.units < ship.missing) || (ship.eta ] ship.shipDay) quit "."
+	quit "; this shipment would cover them."
 }
 
 ClassMethod PlanLine(basket As %DynamicObject, data As %DynamicObject) As %DynamicObject [ Private ]

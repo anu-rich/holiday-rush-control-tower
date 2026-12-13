@@ -101,6 +101,9 @@ class SupplierCallPageTest(unittest.TestCase):
             self.assertFalse(at.exception, (supplier, [e.value for e in at.exception]))
             self.assertEqual(at.selectbox[0].value, supplier)
             self.assertEqual(len(at.selectbox[0].options), 6)
+            if supplier == 'SUP-0004':
+                self.assertIn('this shipment cannot be here before Dec 16', texts(at), 'its truck is 3,443 km away')
+                self.assertNotIn('would cover them', texts(at))
             if supplier == 'SUP-0006':
                 self.assertIn('No call needed', texts(at), 'Ribbon & Box Packaging is on time')
 
