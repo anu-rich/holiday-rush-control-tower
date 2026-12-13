@@ -97,17 +97,24 @@ table Suppliers
 		isHidden
 		lineageTag: 97740a82-4c25-5a72-9b78-1ed061e124f4
 
-	/// Store orders that wait because an overdue truck of this supplier carries the missing part.
-	measure 'Store orders held up' = SUM ( Suppliers[Waiting store orders] )
+	/// Store orders that wait because an overdue truck of this supplier carries the missing part, or that wait next for the part
+	/// which runs short once the first one is here, and which its truck brings.
+	measure 'Store orders held up' = SUM ( Suppliers[Waiting store orders] ) + SUM ( Suppliers[Next store orders] )
 		formatString: #,0
 		lineageTag: 28a555fe-6805-5985-98eb-f41b3fd4fe09
 
-	measure 'Card waiting store orders' = COALESCE ( [Store orders held up], 0 )
+	measure 'Card waiting store orders' = COALESCE ( IF ( HASONEVALUE ( Suppliers[Supplier] ), [Store orders held up], SUM ( Suppliers[Waiting store orders] ) ), 0 )
 		formatString: #,0
 		isHidden
 		lineageTag: 4264beb9-e608-5e34-b843-710a1efcf12e
 
-	measure 'Note waiting store orders' = IF ( [Card waiting store orders] = 0, "none waits for one of its overdue trucks", "because its overdue truck carries the missing part" )
+	measure 'Note waiting store orders' =
+			SWITCH (
+			    TRUE (),
+			    [Card waiting store orders] = 0, "none waits for one of its overdue trucks",
+			    COALESCE ( SUM ( Suppliers[Waiting store orders] ), 0 ) = 0, "by " & MAX ( Suppliers[Next day] ) & ", if its truck does not come",
+			    "because its overdue truck carries the missing part"
+			)
 		isHidden
 		lineageTag: 4f5f3a9e-6d12-543f-b426-f6703a386e80
 
@@ -213,6 +220,27 @@ table Suppliers
 
 		annotation SummarizationSetBy = User
 
+	/// Store orders that wait for the part that runs short next, which its truck brings.
+	column 'Next store orders'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		lineageTag: f6d12577-919d-56c7-8127-e358521e5d4e
+		summarizeBy: none
+		sourceColumn: Next store orders
+
+		annotation SummarizationSetBy = User
+
+	/// The ship day by which they wait.
+	column 'Next day'
+		dataType: string
+		isHidden
+		lineageTag: 05f80fde-bf7c-59d9-a872-fe76a5709321
+		summarizeBy: none
+		sourceColumn: Next day
+
+		annotation SummarizationSetBy = User
+
 	/// Headline of the call sheet.
 	column Decision
 		dataType: string
@@ -246,7 +274,8 @@ table Suppliers
 				let
 				    Rows = List.Transform(#"Call sheets", (sheet) =>
 				        let
-				            s = sheet[supplier]
+				            s = sheet[supplier],
+				            n = Record.FieldOrDefault(s, "nextShortage", null)
 				        in
 				            [
 				                #"Supplier ID" = s[id],
@@ -259,11 +288,13 @@ table Suppliers
 				                #"Orders due" = s[dueOrders],
 				                #"Value due" = s[dueValue],
 				                #"Waiting store orders" = s[blockedOrders],
+				                #"Next store orders" = if n = null then 0 else n[orders],
+				                #"Next day" = if n = null then null else n[shipDayName],
 				                Decision = sheet[decision][headline],
 				                Reason = List.First(sheet[decision][steps], ""),
 				                Period = sheet[period]
 				            ]),
-				    Result = Table.FromRecords(Rows, type table [#"Supplier ID" = text, Supplier = text, Call = text, #"Call order" = Int64.Type, Delivered = Int64.Type, #"Late requested" = Int64.Type, #"Late promised" = Int64.Type, #"Orders due" = Int64.Type, #"Value due" = number, #"Waiting store orders" = Int64.Type, Decision = text, Reason = text, Period = text])
+				    Result = Table.FromRecords(Rows, type table [#"Supplier ID" = text, Supplier = text, Call = text, #"Call order" = Int64.Type, Delivered = Int64.Type, #"Late requested" = Int64.Type, #"Late promised" = Int64.Type, #"Orders due" = Int64.Type, #"Value due" = number, #"Waiting store orders" = Int64.Type, #"Next store orders" = Int64.Type, #"Next day" = text, Decision = text, Reason = text, Period = text])
 				in
 				    Result
 

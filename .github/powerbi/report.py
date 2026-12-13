@@ -88,7 +88,7 @@ def expected(api):
                     round(sum(x["dueValue"] for x in s), 2), len(calls), sum(x["units"] for x in ships) or None, sum(i["units"] for _, i in due) or None,
                     sum(i["backup"]["covers"] for _, i in due if i["backup"]) or None, sum(i["status"] == "open" for i in issues.values()) or None]],
         "suppliers": [[x["supplier"]["name"], "Call today" if x["decision"]["call"] else "No call needed", x["supplier"]["delivered"], x["supplier"]["latePromised"],
-                       x["supplier"]["late"], x["supplier"]["dueOrders"], x["supplier"]["blockedOrders"], sco["HRCTSupplierLatePromisedPct"][x["supplier"]["name"]]["rawValue"],
+                       x["supplier"]["late"], x["supplier"]["dueOrders"], x["supplier"]["blockedOrders"] + (x["supplier"]["nextShortage"] or {"orders": 0})["orders"], sco["HRCTSupplierLatePromisedPct"][x["supplier"]["name"]]["rawValue"],
                        sco["HRCTSupplierLatePct"][x["supplier"]["name"]]["rawValue"]] for x in sheets],
         "trucks": [[x["short"], x["supplierName"], x["units"], x["promised"], x["daysOverdue"], x["km"]] for x in ships],
         "waiting orders": [[o["orderId"][:8], o["customer"], o["committedShipDate"], round(o["value"], 2), o["parts"][0]] for o in waiting],
@@ -108,6 +108,9 @@ def expected(api):
     facts = {"headlines": want["headlines"][0], "still to ship": f"USD {sum(o['value'] for o in waiting):,.2f} still to ship, in {len(stores)} stores", "latest bar": latest["late"] / latest["delivered"], "store": max(stores.items(), key=lambda x: x[1], default=None),
              "latest": [latest["name"], f"{100 * (1 - latest['late'] / latest['delivered']):.1f}%"]}
     facts["decisions"] = {x["supplier"]["name"]: x["decision"]["headline"] if x["decision"]["call"] else x["supplier"]["name"] + ": no call needed" for x in sheets}
+    second = next((x for x in sheets if x["supplier"]["nextShortage"]), None)     # its truck brings the part that runs short next
+    if second:
+        facts["second"] = [second["supplier"]["name"], second["decision"]["headline"], second["decision"]["steps"][0], f"by {second['supplier']['nextShortage']['shipDayName']}, if its truck does not come"]
     if sheet:
         facts.update({"supplier": first["supplierName"], "decision": sheet["decision"]["headline"], "step": sheet["decision"]["steps"][0],
                       "kept": f"{100 * (1 - sheet['supplier']['latePromised'] / sheet['supplier']['delivered']):.1f}%"})
@@ -149,5 +152,9 @@ def story(d, facts):
     d.press_button("Show all suppliers")             # after a drill-through the selector offers only the one item until this button is pressed
     other = d.choose(facts["latest"][0])
     see("the selector after 'Show all suppliers'", facts["decisions"].get(other, f"another supplier than {facts['latest'][0]}"))
+    if "second" in facts:
+        d.choose(this=facts["second"][0])
+        see("the call sheet of the second call", *facts["second"][1:])
+        d.canvas_picture("3-supplier-second-call")
     d.page("Today")
     return problems

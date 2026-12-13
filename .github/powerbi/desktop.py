@@ -222,11 +222,11 @@ class Desktop:
         time.sleep(2)
         return self.visible(self.view.locator(".slicer-dropdown-popup .slicerItemContainer"))
 
-    def choose(self, not_this):
-        """picks another item than the given one in the selector; returns its name, or None when there is no other"""
+    def choose(self, not_this=None, this=None):
+        """picks this item in the selector, or another one than the given; returns its name, or None when it is not offered"""
         for item in self.offers():
             name = item.inner_text().strip()
-            if name and name not in (not_this, "Select all"):
+            if name and (name == this if this else name not in (not_this, "Select all")):
                 item.click()
                 break
         else:
