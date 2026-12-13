@@ -259,7 +259,7 @@ function renderWhatIf() {
     button.setAttribute('aria-pressed', String(on));
   });
   const packs = document.getElementById('packs');
-  if (Number(packs.value) !== answer.packs || packs.value === '') packs.value = answer.packs;
+  if (document.activeElement !== packs) packs.value = answer.packs;   // never under the fingers of who is typing
   cells(document.getElementById('whatif-days'), answer.days, (day, i) => {
     const button = el('button', { type: 'button', 'aria-pressed': String(i === whatIf.day), title: 'The orders due by ' + day.shipDayName + ', ' + day.shipDay,
       text: day.shipDayName.slice(0, 3) + ' ' + Number(day.shipDay.slice(8)) });
@@ -294,9 +294,15 @@ function setUpWhatIf(packing) {
     box.append(button);
   });
   const packs = document.getElementById('packs');
-  const typed = () => askWhatIf('packs=' + Math.min(999999, Math.max(0, Math.floor(Number(packs.value) || 0))));
-  packs.addEventListener('input', () => { clearTimeout(whatIf.timer); whatIf.timer = setTimeout(typed, 200); });
-  form.addEventListener('submit', (e) => { e.preventDefault(); typed(); });
+  const number = () => Math.min(999999, Math.max(0, Math.floor(Number(packs.value) || 0)));
+  const typed = () => askWhatIf('packs=' + number());
+  packs.addEventListener('input', () => {
+    whatIf.asked++;   // an answer still on its way is for another number
+    clearTimeout(whatIf.timer);
+    whatIf.timer = setTimeout(typed, 200);
+  });
+  packs.addEventListener('change', () => { packs.value = number(); });
+  form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(whatIf.timer); typed(); });
   // it opens on the truck that the first sentence names
   const first = whatIf.options.find((option) => option.shipment);
   askWhatIf(first ? 'shipment=' + encodeURIComponent(first.shipment) : 'packs=0').then(() => { form.hidden = !whatIf.answer; });

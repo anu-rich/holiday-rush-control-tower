@@ -66,8 +66,17 @@ p { font-size: 20px; line-height: 1.45; color: #5d6676; margin: 0; }
 
 def what_if(page, out, name):
     """For checking: the what-if under the first sentence as it opens (the truck it names), with no, one, some
-    and all packs, the list of orders, and the last of the five ship days. The sentences go to the log."""
+    and all packs, the list of orders, and the last of the five ship days. The sentences go to the log. The
+    number is typed as a person does, digit by digit, and must stand as typed."""
     box = page.locator('#headline-box')
+    field = page.locator('#packs')
+
+    def type_packs(packs):
+        field.click()
+        field.press('Control+A')
+        field.press_sequentially(packs, delay=300)
+        page.wait_for_timeout(1000)
+        assert field.input_value() == packs, 'typed %s, the field says %s' % (packs, field.input_value())
 
     def picture(state):
         page.wait_for_timeout(1200)
@@ -80,10 +89,10 @@ def what_if(page, out, name):
     page.locator('#whatif-summary').click()
     page.get_by_role('button', name='Mon 14').click()
     for packs in ('0', '1', '20', '50'):
-        page.fill('#packs', packs)
+        type_packs(packs)
         picture(packs)
-    page.fill('#packs', '20')
-    page.wait_for_timeout(1200)
+    type_packs('20')
+    assert page.inner_text('#whatif-answer').startswith('10 of the 23 waiting orders ship'), page.inner_text('#whatif-answer')
     page.locator('#whatif-summary').click()
     picture('20-list')
 
