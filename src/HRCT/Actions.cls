@@ -28,6 +28,9 @@ Parameter KPIS = "HRCTPartsBlocking:HRCTBasketPlan:Product,HRCTStockToClear:HRCT
 /// Trigger of the external-event issue for damp weather.
 Parameter HUMIDITY = "HRCTHumidity72h";
 
+/// Overdue shipments with a missing part that its line names after the first one; the rest is counted.
+Parameter OVERDUENAMED = 4;
+
 /// The issue KPI names as a $LIST.
 ClassMethod KpiList() As %List
 {
@@ -423,9 +426,11 @@ ClassMethod RefreshSubject(kpi As %String, objectId As %String)
 /// first). <var>overdue</var>: the first overdue one. <var>next</var>: the first one that is not
 /// overdue and is promised by the ship day. <var>more</var> and <var>moreUnits</var>: the other
 /// shipments promised by the ship day, overdue or not. <var>later</var>: those promised after it.
-ClassMethod Trucks(part As %DynamicObject, Output overdue, Output next, Output more, Output moreUnits, Output later)
+/// <var>overdueToo</var>(1..n): the overdue ones among the others (see <method>MoreTrucks</method>).
+ClassMethod Trucks(part As %DynamicObject, Output overdue, Output next, Output more, Output moreUnits, Output later, Output overdueToo)
 {
-	set (overdue, next) = "", (more, moreUnits, later) = 0
+	kill overdueToo
+	set (overdue, next) = "", (more, moreUnits, later, overdueToo) = 0
 	if '$isobject(part.shipments) quit
 	set iter = part.shipments.%GetIterator()
 	while iter.%GetNext(.k, .ship) {
@@ -435,10 +440,31 @@ ClassMethod Trucks(part As %DynamicObject, Output overdue, Output next, Output m
 			set next = ship
 		} elseif ship.overdue || ship.byShipDay {
 			set more = more + 1, moreUnits = moreUnits + ship.units
+			if ship.overdue set overdueToo = overdueToo + 1, overdueToo(overdueToo) = ship
 		} else {
 			set later = later + 1
 		}
 	}
+}
+
+/// The other shipments promised by the ship day, from the answer of <method>Trucks</method>: "4 more
+/// shipments with 747 are promised by Monday." An overdue one is not promised any more, it is named: "5 more
+/// shipments with 1,168: 4 of them overdue (a4d7b9fc from Golden Oven Bakery with 430, ...), 1 promised by
+/// Tuesday."
+ClassMethod MoreTrucks(more As %Integer, units As %Numeric, ByRef overdueToo, shipDayName As %String) As %String
+{
+	if 'more quit ""
+	set text = ..N(more)_" more "_..Plural(more, "shipment")_" with "_..N(units), late = +$get(overdueToo)
+	if 'late quit text_" "_$select(more = 1:"is", 1:"are")_" promised by "_shipDayName_"."
+	set names = "", named = $select(late > ..#OVERDUENAMED:..#OVERDUENAMED, 1:late)
+	for i = 1:1:named {
+		set ship = overdueToo(i)
+		set names = names_$select(i = 1:"", 1:", ")_ship.short_" from "_ship.supplierName_" with "_..N(ship.units)
+	}
+	if late > named set names = names_" and "_..N(late - named)_" more"
+	set text = text_": "_$select(late < more:..N(late)_" of them overdue", more = 1:"overdue", 1:"all overdue")_" ("_names_")"
+	if late < more set text = text_", "_..N(more - late)_" promised by "_shipDayName
+	quit text_"."
 }
 
 /// "shipment a4d7b9fc from Golden Oven Bakery with 430, promised for today, carrier's ETA Dec 13,
@@ -484,7 +510,7 @@ ClassMethod BlockedLine(part As %DynamicObject, packing As %DynamicObject) As %D
 	set day = packing.shipDayName_", "_..Short(packing.shipDay)
 	set text = ..N(packing.due)_" store "_..Plural(packing.due, "order")_" "_$select(packing.due = 1:"is", 1:"are")_" due to ship by "_day_"; stock covers "_..N(packing.packable)_". "
 	set text = text_..N(part.orders)_" cannot be packed: the orders due need "_..N(part.needed)_" "_part.name_", "_..N(part.usable)_" can ship, "_..N(part.missing)_" are missing. "
-	do ..Trucks(part, .overdue, .next, .more, .moreUnits, .later)
+	do ..Trucks(part, .overdue, .next, .more, .moreUnits, .later, .overdueToo)
 	set supplier = "", trucks = 0
 	if $isobject(overdue) {
 		set supplier = overdue.supplierId, trucks = trucks + 1
@@ -495,7 +521,7 @@ ClassMethod BlockedLine(part As %DynamicObject, packing As %DynamicObject) As %D
 		if supplier = "" set supplier = next.supplierId
 		set text = text_$select($isobject(overdue):"Next: ", 1:"On the way: ")_..Truck(next, packing.asOf)_". "
 	}
-	if more set text = text_..N(more)_" more "_..Plural(more, "shipment")_" with "_..N(moreUnits)_" "_$select(more = 1:"is", 1:"are")_" promised by "_packing.shipDayName_". "
+	if more set text = text_..MoreTrucks(more, moreUnits, .overdueToo, packing.shipDayName)_" "
 	if 'trucks && 'more set text = text_$select(later:"No shipment with this part is promised by "_packing.shipDayName_". ", 1:"No shipment with this part is on the way. ")
 	set line = {
 		"kpi":"HRCTPartsBlocking", "kind":"blocked", "group":1, "objectType":"Product", "objectId":(part.productId),

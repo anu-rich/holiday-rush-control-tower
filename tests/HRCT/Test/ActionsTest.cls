@@ -84,6 +84,23 @@ Method TestLastDayToOrder()
 	}
 }
 
+/// A shipment that is overdue is not counted among the promised ones: line 1 says which of the others are
+/// overdue. On Friday, Dec 11 none of them is, on Monday, Dec 14 four of the five are.
+Method TestOverdueAmongTheOtherShipments()
+{
+	do $$$AssertTrue(..FirstLine("blocked", "2026-12-11").text [ " away. 4 more shipments with 747 are promised by Monday.", "none of the others is overdue")
+	set text = ..FirstLine("blocked", "2026-12-14").text
+	do $$$AssertTrue(text [ "Next: shipment 313fe7b5 from Cocoa Ridge Chocolatiers with 160, promised for today", text)
+	do $$$AssertEquals($piece(text, " miles) away. ", 2), "5 more shipments with 1,168: 4 of them overdue (a4d7b9fc from Golden Oven Bakery with 430, cbe56f78 from Harvest Hollow Nut Co. with 210, 81b8b7b9 from Prairie Crunch Snacks with 260, a91f55ee from Prairie Crunch Snacks with 117), 1 promised by Tuesday.")
+	// the other forms of the sentence
+	do $$$AssertEquals(##class(HRCT.Actions).MoreTrucks(0, 0, , "Monday"), "")
+	do $$$AssertEquals(##class(HRCT.Actions).MoreTrucks(1, 1200, , "Monday"), "1 more shipment with 1,200 is promised by Monday.")
+	set ships = 1, ships(1) = {"short":"aaaaaaa1", "supplierName":"A", "units":10}
+	do $$$AssertEquals(##class(HRCT.Actions).MoreTrucks(1, 10, .ships, "Monday"), "1 more shipment with 10: overdue (aaaaaaa1 from A with 10).")
+	for i = 2:1:6 { set ships = i, ships(i) = {"short":("aaaaaaa"_i), "supplierName":"A", "units":10} }
+	do $$$AssertEquals(##class(HRCT.Actions).MoreTrucks(6, 60, .ships, "Monday"), "6 more shipments with 60: all overdue (aaaaaaa1 from A with 10, aaaaaaa2 from A with 10, aaaaaaa3 from A with 10, aaaaaaa4 from A with 10 and 2 more).")
+}
+
 /// The ship-first lots that can wait have a last day each, not "this week": on Friday, Dec 11 the two last
 /// days are Monday and Tuesday.
 Method TestLastDaysInTheStockLine()

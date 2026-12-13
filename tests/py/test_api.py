@@ -749,6 +749,27 @@ class ZZChangeAsOfTest(unittest.TestCase):
         self.assertEqual(status, 200, body)
         self.assertEqual(kpi('HRCTLateStoreOrders')['value'], oracle.late_store_orders(body['date'])['orders'])
 
+    def test_a_monday_with_overdue_trucks(self):
+        """On Monday, Dec 14 five trucks with the missing part are overdue. Line 1 names them: they are not
+        "promised by Tuesday" any more. The stock line and the last resort follow the date too."""
+        as_of = '2026-12-14'
+        status, _, body = call('PUT', API + '/as-of', {'value': as_of})
+        self.assertEqual(status, 200, body)
+        lines = {line['kind']: line for line in reversed(get('/today')['lines'])}
+        trucks = oracle.packing(as_of)['parts'][0]['shipments']
+        overdue = [s for s in trucks if s['overdue']]
+        self.assertEqual((len(overdue), sum(s['byShipDay'] for s in trucks), sum(s['units'] for s in overdue[1:])), (5, 7, 1017))
+        for truck in overdue:
+            self.assertIn(truck['uid'][:8], lines['blocked']['text'], 'an overdue truck that line 1 does not name')
+        self.assertTrue(lines['blocked']['text'].endswith(
+            ' miles) away. 5 more shipments with 1,168: 4 of them overdue (a4d7b9fc from Golden Oven Bakery with 430, cbe56f78 from Harvest '
+            'Hollow Nut Co. with 210, 81b8b7b9 from Prairie Crunch Snacks with 260, a91f55ee from Prairie Crunch Snacks with 117), '
+            '1 promised by Tuesday.'), lines['blocked']['text'])
+        self.assertEqual(lines['blocked']['backup'], 'No other supplier can deliver by Tuesday. The earliest is North Pole Confections: '
+                         '62 on Wednesday, Dec 16, for USD 163.68.')
+        self.assertEqual(lines['stock']['title'], 'Ship 1 lot today and 13 more by Friday; pull 14 expired lots')
+        check_last_days(self, as_of, lines['stock'])
+
     def test_recurring_conditions_get_follow_up_issues(self):
         """SCO raises an issue KPI's issue once per record. A supplier that stops qualifying (its issue
         is closed as no longer valid) and qualifies again gets a follow-up issue, which SCO's issue

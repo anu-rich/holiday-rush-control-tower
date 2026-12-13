@@ -75,8 +75,9 @@
         this order: the ones past their promised (committed) arrival date first, then by promised date, the nearer one first. The
         page names the first overdue shipment ("call them first") and the next one that is not overdue and is promised by the
         ship day, each with its units, promised date, the carrier's ETA and its distance; it counts the other shipments promised
-        by the ship day; the ones promised later are not mentioned. <code>GET /hrct/api/v1/packing</code> lists all of them. The
-        distance is the straight line from the shipment's last reported position to its destination.</dd>
+        by the ship day and names those of them that are overdue too, up to four; the ones promised later are not mentioned.
+        <code>GET /hrct/api/v1/packing</code> lists all of them. The distance is the straight line from the shipment's last
+        reported position to its destination.</dd>
       <dt>Who can deliver instead</dt><dd>the last resort, after the trucks: a supplier from this application's own, made-up dataset
         of spare capacity that can deliver the part by the ship day (lead time in calendar days) and was late on less than 20
         percent of its own deliveries against the date asked; suppliers of the overdue shipments are left out. The price is its
