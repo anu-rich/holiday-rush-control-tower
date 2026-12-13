@@ -10,7 +10,7 @@ first build: the SCO image (1.6 GB) comes from the InterSystems Container Regist
 Python base image and Streamlit's packages from Docker Hub and PyPI, and the contest dataset (4.6 MB)
 from GitHub. No step needs `sudo` beyond what Docker itself needs. Python 3.9+ only to run the API tests.
 
-`docker compose up -d --build --wait` returns when everything is ready: about 3 to 4 minutes on a GitHub-hosted
+`docker compose up -d --build --wait` returns when everything is ready: about 2 to 3 minutes on a GitHub-hosted
 runner, measured in this repository's CI. On a slower connection the first pull of the SCO image takes longer;
 later starts take well under a minute. The build downloads the contest dataset (17 files, 30,938 rows)
 from the contest's setup repository at a pinned commit, checks the SHA-256 of each file, loads it with

@@ -55,7 +55,7 @@ docker compose up -d --build --wait
 ```
 <!-- /ci:install -->
 
-The last command returns when everything is ready: about 3 to 4 minutes on a GitHub-hosted runner. Log in as `superuser` with password `SYS` (the Community Edition's default).
+The last command returns when everything is ready: about 2 to 3 minutes on a GitHub-hosted runner. Log in as `superuser` with password `SYS` (the Community Edition's default).
 
 <!-- ci:urls -->
 | What | Address |
