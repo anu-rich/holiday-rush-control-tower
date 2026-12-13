@@ -59,9 +59,12 @@ h2 { margin: 0; font-size: 1.15rem; }
 .whatif-days input { width: 5rem; font: inherit; padding: 0.15rem 0.3rem; border: 1px solid var(--muted); border-radius: 6px; background: var(--bg); color: var(--fg); }
 @media (max-width: 64rem) { .whatif { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 40rem) {
-  .whatif th, .whatif td { padding: 0.2rem 0.25rem; }
-  .whatif-days td, .whatif-days thead th + th { min-width: 0; }
   .whatif-days { width: 100%; font-size: 0.85rem; }
+  .whatif-days th, .whatif-days td { padding: 0.2rem; white-space: normal; }
+  .whatif-days td, .whatif-days thead th + th { min-width: 0; width: 2.4rem; }
+  .whatif-days thead button { padding: 0; line-height: 1.25; }
+  .whatif-days input { width: 3.6rem; }
+  .whatif-orders th:nth-child(3), .whatif-orders td:nth-child(3) { display: none; }
 }
 
 .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.75rem; margin: 1rem 0 1.5rem; }

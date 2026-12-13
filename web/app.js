@@ -249,7 +249,7 @@ function renderWhatIf() {
   const add = (orders, name) => orders.forEach((o, i) => rows.append(el('tr', { class: name }, [
     el('td', { text: name ? 'waits' : String(i + 1) }), el('td', { text: o.customer || o.customerId }), el('td', { text: o.orderId.slice(0, 8), title: o.orderId }),
     el('td', { text: new Date(o.committedShipDate + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) }),
-    el('td', { class: 'num', text: fmt.format(o.units) }), el('td', { class: 'num', text: usd.format(o.value) })])));
+    el('td', { class: 'num', text: usd.format(o.value) })])));
   add(chosen.ships, '');
   add(chosen.displaced, 'instead');
   text('whatif-summary', (chosen.ships.length === 1 ? 'The order that ships' : 'The ' + fmt.format(chosen.ships.length) + ' orders that ship, in the order they are packed')
