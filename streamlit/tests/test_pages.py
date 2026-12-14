@@ -94,7 +94,7 @@ class SupplierCallPageTest(unittest.TestCase):
         self.assertEqual(metrics['Value due Dec 12-18'], 'USD 36,543', 'the same as in the step below it')
         self.assertIn('13 open purchase orders due Dec 12-18 (USD 36,543, 6,230 units)', text)
         self.assertTrue(at.text_area, 'a note can be written for the SCO issue')
-        self.assertEqual(at.text_area[0].value, 'Called North Pole Confections about shipment c7ebaac4 (310 Gingerbread Cookies (10 ct), promised for Dec 8). Needed by Thursday.')
+        self.assertEqual(at.text_area[0].value, 'Called North Pole Confections about shipment c7ebaac4 (310 Gingerbread Cookies (10 ct), promised for Dec 8). Needed by Thursday if nothing else arrives.')
         calls = [o for o in at.selectbox[0].options if 'call today' in o]
         self.assertEqual(len(calls), 4, at.selectbox[0].options)
 

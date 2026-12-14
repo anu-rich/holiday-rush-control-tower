@@ -180,7 +180,7 @@ period = sheet['period']
 flag = {'Open': ':red[**Call today**]', 'Handled': ':green[**Handled today**]'}.get(supplier['state'], ':green[**No call needed**]')
 st.markdown('%s · %.1f %% of its deliveries arrived more than %d h after the requested time (%.1f %% kept the date it '
             'promised itself) · a supplier gets a call at %d %% or more when orders are due, when its overdue truck holds '
-            'up store orders, or when its truck brings the part that runs short next' % (flag, supplier['latePct'], sheet['lateHours'], supplier['keptPct'], round(sheet['callShare'] * 100)))
+            'up store orders, or when its truck brings the part that runs short next if nothing else arrives' % (flag, supplier['latePct'], sheet['lateHours'], supplier['keptPct'], round(sheet['callShare'] * 100)))
 blocking = sheet['supplier'].get('blocking') or []
 for held in blocking:
     where = ', last position %d km (%d miles) from the warehouse' % (held['km'], held['miles']) if held.get('km') is not None else ''
@@ -301,7 +301,7 @@ elif line.get('issue'):
             when = '' if not last_day else ' today' if last_day == sheet['asOf'] else ' by %s' % backup['orderByName']
             note += ' If it will not be here by %s: order from %s%s.' % (blocking[0]['shipDayName'], backup['name'], when)
     elif second:
-        note = 'Called %s about shipment %s (%s %s, promised for %s). Needed by %s.' % (
+        note = 'Called %s about shipment %s (%s %s, promised for %s). Needed by %s if nothing else arrives.' % (
             name, truck['short'], '{:,}'.format(int(truck['units'])), second['name'],
             datetime.date.fromisoformat(truck['promised']).strftime('%b %d').replace(' 0', ' '), second['shipDayName'])
     elif backups:
