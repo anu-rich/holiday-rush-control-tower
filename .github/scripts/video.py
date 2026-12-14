@@ -130,7 +130,7 @@ def record(out):
         film.caption('23 of the 140 store orders due to ship by Monday cannot be packed: 50 packs of candy canes are missing.', 8)
         film.caption('Sam, the warehouse manager, sees it in the first sentence, with the trucks that can still bring the missing packs and, as the last resort, another supplier.', 8)
         film.caption('What if the overdue truck arrives? All 23 orders ship by Monday.', 7)
-        film.caption('The page also looks ahead: if nothing else arrives, by Thursday 6 orders wait for gingerbread cookies. 8 more shipments are promised by then, and an overdue one is 3 km away.', 11)
+        film.caption('The page also looks ahead: if nothing else arrives, by Thursday 6 orders wait for gingerbread cookies. 8 more shipments with them are promised by then.', 10)
         packs = page.locator('#packs')
         packs.click()
         packs.press('Control+A')
