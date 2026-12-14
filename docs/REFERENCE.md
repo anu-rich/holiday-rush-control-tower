@@ -94,8 +94,8 @@ predefined passwords must not be expired. It asks the service at `WEATHER_RECORD
 `http://weather:8080`, the `weather` container of this repository) for the recorded weather; when that
 service does not answer, it asks Open-Meteo and the US National Weather Service. The install step needs an SCO
 instance whose SC_Data holds no other data, and downloads the contest dataset from GitHub. The
-`ipm-registry` workflow did exactly this for version 1.3.0 in a fresh SCO container and then ran the
-README's checks ([run 49108820358](https://github.com/anu-rich/holiday-rush-control-tower/actions/runs/49108820358));
+`ipm-registry` workflow did exactly this for version 1.3.1 in a fresh SCO container and then ran the
+README's checks ([run 49262963847](https://github.com/anu-rich/holiday-rush-control-tower/actions/runs/49262963847));
 `ipm-package` checks the package of the current commit on every push to `main`.
 
 `module.xml` makes the application an IPM module (`holiday-rush-control-tower`): the classes in `src/`,
