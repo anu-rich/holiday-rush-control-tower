@@ -97,13 +97,12 @@ table Suppliers
 		isHidden
 		lineageTag: 97740a82-4c25-5a72-9b78-1ed061e124f4
 
-	/// Store orders that wait because an overdue truck of this supplier carries the missing part, or that wait next for the part
-	/// which runs short once the first one is here, and which its truck brings.
-	measure 'Store orders held up' = SUM ( Suppliers[Waiting store orders] ) + SUM ( Suppliers[Next store orders] )
+	/// Store orders that wait because an overdue truck of this supplier carries the missing part.
+	measure 'Store orders held up' = SUM ( Suppliers[Waiting store orders] )
 		formatString: #,0
 		lineageTag: 28a555fe-6805-5985-98eb-f41b3fd4fe09
 
-	measure 'Card waiting store orders' = COALESCE ( IF ( HASONEVALUE ( Suppliers[Supplier] ), [Store orders held up], SUM ( Suppliers[Waiting store orders] ) ), 0 )
+	measure 'Card waiting store orders' = COALESCE ( [Store orders held up], 0 )
 		formatString: #,0
 		isHidden
 		lineageTag: 4264beb9-e608-5e34-b843-710a1efcf12e
@@ -111,9 +110,10 @@ table Suppliers
 	measure 'Note waiting store orders' =
 			SWITCH (
 			    TRUE (),
-			    [Card waiting store orders] = 0, "none waits for one of its overdue trucks",
-			    COALESCE ( SUM ( Suppliers[Waiting store orders] ), 0 ) = 0, "by " & MAX ( Suppliers[Next day] ) & ", if its truck does not come",
-			    "because its overdue truck carries the missing part"
+			    [Card waiting store orders] > 0, "because its overdue truck carries the missing part",
+			    HASONEVALUE ( Suppliers[Supplier] ) && SUM ( Suppliers[Next store orders] ) > 0,
+			        SUM ( Suppliers[Next store orders] ) & " by " & MAX ( Suppliers[Next day] ) & ", if nothing else arrives",
+			    "none waits for one of its overdue trucks"
 			)
 		isHidden
 		lineageTag: 4f5f3a9e-6d12-543f-b426-f6703a386e80
@@ -220,7 +220,7 @@ table Suppliers
 
 		annotation SummarizationSetBy = User
 
-	/// Store orders that wait for the part that runs short next, which its truck brings.
+	/// Store orders that wait for the part that runs short next if nothing else arrives, and which its truck brings.
 	column 'Next store orders'
 		dataType: int64
 		isHidden

@@ -56,7 +56,7 @@ Microsoft on a Windows machine, opens the project, refreshes it and saves the `.
 - asks the model in DAX for 835 figures and compares them with figures computed from the REST API without Power BI
   ([`report.py`](../.github/powerbi/report.py)): totals, every supplier, every waiting order, every truck, part and call;
 - clicks like Sam: one store, the overdue truck, the button to the call sheet, the drill-through to the latest supplier, the call
-  sheet of the second call, and reads what the pages then say;
+  sheet of the supplier whose truck has the part that runs short next, and reads what the pages then say;
 - takes the pictures above.
 
 The Windows machine cannot run the Linux containers, so it gets the recorded answers of the installation at `http://localhost:52773`,

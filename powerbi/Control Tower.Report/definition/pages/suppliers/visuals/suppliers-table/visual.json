@@ -80,12 +80,12 @@
                       "Entity": "Suppliers"
                     }
                   },
-                  "Property": "Purchase orders due"
+                  "Property": "Purchases due, USD"
                 }
               },
-              "queryRef": "Suppliers.Purchase orders due",
-              "nativeQueryRef": "Purchase orders due",
-              "displayName": "Orders due"
+              "queryRef": "Suppliers.Purchases due, USD",
+              "nativeQueryRef": "Purchases due, USD",
+              "displayName": "Due, USD"
             }
           ]
         }
@@ -114,6 +114,19 @@
                   }
                 },
                 "Property": "Store orders held up"
+              }
+            },
+            "direction": "Descending"
+          },
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "Suppliers"
+                  }
+                },
+                "Property": "Purchases due, USD"
               }
             },
             "direction": "Descending"
@@ -210,7 +223,7 @@
             }
           },
           "selector": {
-            "metadata": "Suppliers.Purchase orders due"
+            "metadata": "Suppliers.Purchases due, USD"
           }
         }
       ],
