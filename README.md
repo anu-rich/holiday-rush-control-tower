@@ -4,7 +4,7 @@
 One call can save Monday: an overdue truck with 440 packs is 55 km away, and with it all 23 orders ship. Control Tower also looks ahead: if nothing else arrives, by Thursday 6 orders wait for gingerbread cookies. Eight trucks with them are promised by then, and an overdue one is 3 km away.
 
 **[Online demo](https://holiday-rush.developer.iris-cloud.app/)** (no login) ·
-[Video](https://youtu.be/bODyhFvyi04) (2:31) ·
+[Video](https://youtu.be/cBHB-YEzNI0) (3:06) ·
 [Open Exchange](https://openexchange.intersystems.com/package/Holiday-Rush-Control-Tower-3) ·
 [Install](#install) · [Bonus table](#bonus-table) ·
 [![CI](https://github.com/anu-rich/holiday-rush-control-tower/actions/workflows/ci.yml/badge.svg)](https://github.com/anu-rich/holiday-rush-control-tower/actions/workflows/ci.yml)
@@ -99,7 +99,7 @@ and *Proof* says where to see it.
 | Complete the Survey | the contest's participant questionnaire, answered for this project on 2026-12-09 | + |
 | First Article on Developer Community |  |  |
 | Second Article on Developer Community |  |  |
-| Video | [demo of Sam's Monday morning on YouTube](https://youtu.be/bODyhFvyi04), 2:31, recorded from the running application | + |
+| Video | [demo of Sam's Monday morning on YouTube](https://youtu.be/cBHB-YEzNI0), 3:06, recorded from the running application | + |
 
 Total: 26 points (Build Your Own Dataset 3, Business Intelligence Visualization 3, Embedded Python 3, Docker Container Usage 2, IPM Package Deployment 2, Online Demo 2, Implement an InterSystems Community Idea 4, Find a Bug in Supply Chain Orchestrator 3, Complete the Survey 1, Video 3).
 
@@ -111,7 +111,7 @@ Total: 26 points (Build Your Own Dataset 3, Business Intelligence Visualization 
 - **SCO rounds percentage KPIs up.** The tile says 59.6 % kept the promise; SCO's KPI next to it says 41 % late (673 of 1,667).
 - **Streamlit draws pivot-table and KPI widgets only.** Meters, scorecards and maps appear as tables. It only reads IRIS BI, with one account.
 - **Not tested on a machine with more than 20 CPU cores**, where the Community Edition's licence may stop IRIS from starting.
-- **The video has captions and no voice**, and shows version 1.2.0, without the "what if". A script records it from the running application.
+- **The video has captions and no voice.** A script records it from the running application; this one shows version 1.3.1.
 - **Version 1 answered the wrong question.** It ranked lines by money and said "No call needed" for the supplier whose overdue truck carried the missing candy canes. This and what went wrong with SCO is in [the build notes](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/BUILD-NOTES.md).
 
 ## License

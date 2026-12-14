@@ -69,7 +69,7 @@ address above, and runs these tests.
 
 ## Demo video
 
-https://youtu.be/bODyhFvyi04 (2:31) shows version 1.2.0. `.github/workflows/video.yml` (started from the
+https://youtu.be/cBHB-YEzNI0 (3:06) shows version 1.3.1. `.github/workflows/video.yml` (started from the
 Actions tab) installs as the README says on a fresh GitHub-hosted runner and records Sam's Monday morning in the
 application's own pages with a browser script (`.github/scripts/video.py`). It is recorded automatically
 from the running application, with captions instead of a voice. The result is the workflow artifact
