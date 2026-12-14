@@ -96,7 +96,9 @@
         answer.</dd>
       <dt>The next shortage</dt><dd>the first day on which orders wait although the units are here. If another part stops them, the page
         names the truck that brings it, picked like the trucks above: overdue first, then promised by that day, the nearer one
-        first, and only one that can be here by then. That is the second call. The last row of the table counts this truck too.</dd>
+        first, and only one that can be here by then. It also counts the other shipments with the part that are overdue or promised
+        by that day: the shortage is what happens if nothing else arrives, the call is there to make sure. The last row of the
+        table counts the named truck, not the others.</dd>
       <dt>In SCO</dt><dd>the issue KPI <code>HRCTPartsBlocking</code> raises one issue per part that store orders wait for.
         <code>GET /hrct/api/v1/packing</code> returns the whole answer, with the orders that wait.</dd>
     </dl>
@@ -115,9 +117,9 @@
       <dt>Call today</dt><dd>a supplier that was late for the date asked on 20 percent or more of its deliveries and has purchase
         orders that are not Closed with a requested delivery date 1 to 7 days after the as-of date; or a supplier, whatever its
         record, with an overdue shipment that carries a part store orders wait for (see above); or the supplier whose truck brings
-        the part that runs short next (see "The next shortage"). In the list the overdue shipment that stops the next ship day
-        comes first, then the truck of the next shortage, then the others by the value of the orders due. The line lists the two
-        products with the most units due.</dd>
+        the part that runs short next (see "The next shortage"). In the list the suppliers whose overdue shipment stops the next
+        ship day come first, then the others by the value of the orders due. The line lists the two products with the most units
+        due.</dd>
       <dt>Backup</dt><dd>for every part due from a supplier, the supplier to call if it cannot confirm: another supplier that has
         spare weekly capacity for that part, delivers within 7 days and was late on less than 20 percent of its own deliveries against the date asked; among
         them the one that covers most of the units due, then the one late least often, then the shortest lead time and the lowest

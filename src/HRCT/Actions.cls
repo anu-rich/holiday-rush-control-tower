@@ -10,9 +10,8 @@ Include %occInclude
 /// </ul>
 /// The list starts with what stops today's shipping: (1) store orders that cannot be packed, (2) late
 /// store orders that can go today, (3) suppliers to call, (4) damp air, (5) stock, (6) the demand
-/// plan; inside a group the larger amount comes first, and every amount says what it is. Of the suppliers the
-/// one whose overdue truck stops the next ship day comes first, then the one whose truck brings the part that
-/// runs short next.
+/// plan; inside a group the larger amount comes first, and every amount says what it is. Of the suppliers
+/// those whose overdue truck stops the next ship day come before the others.
 /// Closing a line closes its SCO issue with the note as the
 /// closing comment and records it in <class>HRCT.Data.Ack</class>; the action cubes read that record,
 /// so the line is not raised again for the same day.
@@ -216,17 +215,28 @@ ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %St
 		set data.next = "Next shortage if nothing else arrives: by "_day.shipDayName_" "_..N(day.stillBlocked)_" "_..Plural(day.stillBlocked, "order")_" "_$select(day.stillBlocked = 1:"waits", 1:"wait")_" for "_..MissingParts(day.stillMissing)_"."
 	}
 	if clear && (data.next = "") && (data.days.%Size() > 1) set data.next = "Then no order due by "_last_" waits."
-	if $isobject(data.nextShortage) && $isobject(data.nextShortage.shipment) set data.nextShortage.sentence = ..NextTruck(data.nextShortage.shipment, data.asOf)
+	if $isobject(data.nextShortage) && $isobject(data.nextShortage.shipment) set data.nextShortage.sentence = ..NextTruck(data.nextShortage, data.asOf)
 	quit data
 }
 
-/// "The overdue truck from North Pole Confections with 310 is 3 km away: call them." for the shipment that
-/// brings the part of the next shortage.
-ClassMethod NextTruck(ship As %DynamicObject, asOf As %String) As %String
+/// "The overdue truck from North Pole Confections with 310 is 3 km away: call them to make sure. 8 more shipments
+/// with 1,520 are promised by Thursday." for the shipment that brings the part of the next shortage.
+/// <var>next</var> is "nextShortage" of <method>HRCT.Metrics.WhatIf</method>.
+ClassMethod NextTruck(next As %DynamicObject, asOf As %String) As %String
 {
+	set ship = next.shipment, others = ..OtherTrucks(next)
 	set text = "The "_$select(ship.overdue:"overdue ", 1:"")_"truck from "_ship.supplierName_" with "_..N(ship.units)
 	if 'ship.overdue set text = text_", promised for "_..When(ship.promised, asOf)_","
-	quit text_$select(ship.km = "":" has not reported its position", 1:" is "_..N(ship.km)_" km away")_": call them."
+	quit text_$select(ship.km = "":" has not reported its position", 1:" is "_..N(ship.km)_" km away")_": call them"_$select(others = "":". No other shipment with the part is promised by "_next.shipDayName_".", 1:" to make sure. "_others)
+}
+
+/// The other shipments with the part that runs short next, in the words of <method>MoreTrucks</method>: "8 more
+/// shipments with 1,520 are promised by Thursday." "" when there are none.
+ClassMethod OtherTrucks(next As %DynamicObject) As %String
+{
+	set overdue = 0, iter = next.others.overdue.%GetIterator()
+	while iter.%GetNext(.k, .ship) { set overdue = overdue + 1, overdue(overdue) = ship }
+	quit ..MoreTrucks(next.others.shipments, next.others.units, .overdue, next.shipDayName)
 }
 
 /// The call about the next shortage, as a step of the call sheet: the shipment, and why the part it brings
@@ -246,10 +256,14 @@ ClassMethod NextStep(next As %DynamicObject, part As %String, asOf As %String, t
 	quit text_". "_..NextWhy(next, part)
 }
 
-/// "With enough Candy Canes (12 ct) here, this part runs short next: by Thursday 6 store orders wait for 15."
+/// "With enough Candy Canes (12 ct) here, this part runs short next: if nothing else arrives, by Thursday 6 store
+/// orders wait for 15. 8 more shipments with 1,520 are promised by Thursday; a call about this one makes sure."
 ClassMethod NextWhy(next As %DynamicObject, part As %String) As %String
 {
-	quit "With enough "_part_" here, this part runs short next: by "_next.shipDayName_" "_..N(next.orders)_" store "_..Plural(next.orders, "order")_" "_$select(next.orders = 1:"waits", 1:"wait")_" for "_..N(next.missing)_"."
+	set others = ..OtherTrucks(next)
+	set text = "With enough "_part_" here, this part runs short next: if nothing else arrives, by "_next.shipDayName_" "_..N(next.orders)_" store "_..Plural(next.orders, "order")_" "_$select(next.orders = 1:"waits", 1:"wait")_" for "_..N(next.missing)_". "
+	if others = "" quit text_"No other shipment with it is promised by "_next.shipDayName_"."
+	quit text_$extract(others, 1, *-1)_"; a call about this one makes sure."
 }
 
 /// "10 of the 23 waiting orders ship by Monday, USD 545; 13 wait for 30 Candy Canes (12 ct)." for one ship
@@ -759,7 +773,7 @@ ClassMethod SupplierLine(supplier As %DynamicObject, data As %DynamicObject) As 
 		set text = text_"."
 	}
 	quit {
-		"kpi":"HRCTSuppliersToCall", "kind":"supplier", "group":3, "sub":($select(held:0, $isobject(next):1, 1:2)), "objectType":"Supplier", "objectId":(supplier.id),
+		"kpi":"HRCTSuppliersToCall", "kind":"supplier", "group":3, "sub":($select(held:0, 1:1)), "objectType":"Supplier", "objectId":(supplier.id),
 		"title":("Call "_supplier.name), "text":(text), "backup":(..BackupText(supplier)), "callSupplier":(supplier.id),
 		"money":(supplier.dueValue), "moneyLabel":("open purchase orders due "_period),
 		"units":(supplier.dueUnits), "how":"how.html#suppliers",

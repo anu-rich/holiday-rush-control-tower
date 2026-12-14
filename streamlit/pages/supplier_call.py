@@ -196,10 +196,15 @@ if second:
     truck = second['shipment']
     late = ', %d %s overdue' % (truck['daysOverdue'], 'day' if truck['daysOverdue'] == 1 else 'days') if truck['overdue'] else ''
     where = ', last position %d km (%d miles) from the warehouse' % (truck['km'], truck['miles']) if truck.get('km') is not None else ''
-    st.warning('**%s: shipment %s with %s %s**, promised for %s%s%s. This part runs short next: by %s %d store %s wait for %s of them.'
+    others = second['others']
+    more = '%d more %s with %s %s overdue or promised by then' % (
+        others['shipments'], 'shipment' if others['shipments'] == 1 else 'shipments', '{:,}'.format(int(others['units'])),
+        'is' if others['shipments'] == 1 else 'are') if others['shipments'] else 'no other shipment with the part is promised by then'
+    st.warning('**%s: shipment %s with %s %s**, promised for %s%s%s. This part runs short next: if nothing else arrives, by %s %d store %s wait for %s of them; %s.'
                % ('Overdue' if truck['overdue'] else 'On the way', truck['short'], '{:,}'.format(int(truck['units'])), second['name'],
                   datetime.date.fromisoformat(truck['promised']).strftime('%b %d').replace(' 0', ' '), late, where,
-                  second['shipDayName'], second['orders'], 'order' if second['orders'] == 1 else 'orders', '{:,}'.format(int(second['missing']))))
+                  second['shipDayName'], second['orders'], 'order' if second['orders'] == 1 else 'orders', '{:,}'.format(int(second['missing'])),
+                  more if others['overdue'] else more.replace('overdue or ', '')))
 for coming in (sheet['supplier'].get('carrying') or [])[:2]:
     where = ', %d km (%d miles) from the warehouse' % (coming['km'], coming['miles']) if coming.get('km') is not None else ''
     eta = ', carrier\'s ETA %s' % datetime.date.fromisoformat(coming['eta']).strftime('%b %d').replace(' 0', ' ') if coming.get('eta') else ''

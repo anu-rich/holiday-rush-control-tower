@@ -464,9 +464,10 @@ def what_if(as_of, packs=0, shipment=None, part=None, days=5):
     displaced, displacedValue, stillBlocked, stillBlockedValue, stillMissing}]}; ships and displaced are
     order ids in the order they are served, stillMissing is [(part, units)] for the orders that wait with
     the units. The part: the one whose waiting orders are worth the most. nextShortage: the first day on which
-    orders wait although the units are here, {shipDay, orders, productId, missing, shipment}, None when the units
-    are too few for the first day; the shipment is the truck with that part, if it is another one, that is overdue
-    or promised by then and can be here by then; stillBlockedWithNext is what waits when it arrives too."""
+    orders wait although the units are here, {shipDay, orders, productId, missing, shipment, others}, None when the
+    units are too few for the first day; the shipment is the truck with that part, if it is another one, that is
+    overdue or promised by then and can be here by then; others are the other trucks with it that are overdue or
+    promised by then; stillBlockedWithNext is what waits when the shipment arrives too."""
     worth = {o: value for o, _, _, value in open_orders()}
     ship_days = _ship_days(as_of, days)
 
@@ -504,19 +505,37 @@ def what_if(as_of, packs=0, shipment=None, part=None, days=5):
     short = next((row for row in out if row['stillBlocked']), None) if out[0]['packs'] else None
     if short and (short is not out[0] or short['stillMissing'][0][0] != part):
         p, missing = short['stillMissing'][0]
+        others = None
         if p != part:
-            by = datetime.date.fromisoformat(short['shipDay'])
-            second = next((t for t in trucks(as_of, p, by) if (t['overdue'] or t['byShipDay']) and t['earliest'] <= short['shipDay']), None)
-        follow = {'shipDay': short['shipDay'], 'orders': short['stillBlocked'], 'productId': p, 'missing': missing, 'shipment': second}
+            coming = [t for t in trucks(as_of, p, datetime.date.fromisoformat(short['shipDay'])) if t['overdue'] or t['byShipDay']]
+            second = next((t for t in coming if t['earliest'] <= short['shipDay']), None)
+            others = [t for t in coming if t is not second]
+        follow = {'shipDay': short['shipDay'], 'orders': short['stillBlocked'], 'productId': p, 'missing': missing, 'shipment': second, 'others': others}
     for row, ship in zip(out, ship_days):
         row['stillBlockedWithNext'] = None if not second else len(_waiting(
             ship, {part: row['packs'], p: second['units'] if second['earliest'] <= row['shipDay'] else 0}))
     return {'part': part, 'packs': packs, 'days': out, 'nextShortage': follow}
 
 
+def waiting_with(as_of, more, earliest='', days=5):
+    """How many orders wait on each ship day with more units of some parts ({part: units}); those of the last part only
+    from the day on which its truck can be here."""
+    last = list(more)[-1]
+    return [len(_waiting(ship, {p: n if p != last or earliest <= ship.isoformat() else 0 for p, n in more.items()})) for ship in _ship_days(as_of, days)]
+
+
 def next_shortage(as_of):
     """What runs short next once there is enough of today's missing part (what_if's nextShortage), or None."""
     return what_if(as_of, 999999)['nextShortage'] if _waiting(ship_day(as_of)) else None
+
+
+def on_time_by(as_of, truck, day):
+    """How often such a truck is here by a day, by its supplier's own record: the share of the supplier's deliveries so
+    far that arrived no later after the promised day than there are days between this truck's promised day and that one."""
+    slack = (datetime.date.fromisoformat(day) - datetime.date.fromisoformat(truck['promised'])).days
+    late = [(_day(r['DeliveryDate']) - _day(r['CommittedDeliveryDate'])).days for r in rows('supplyShipments.csv')
+            if r['SupplierId'] == truck['supplierId'] and _day(r['CommittedDeliveryDate']) and _day(r['DeliveryDate']) and _day(r['DeliveryDate']) <= _date(as_of)]
+    return sum(1 for days in late if days <= slack) / len(late)
 
 
 # ---------------------------------------------------------------- the application's own dataset
@@ -779,8 +798,8 @@ def humidity_window(start, hours):
 def today(as_of, humid_hours=None):
     """Action lines (kind, subject, money) in the order of the page: what stops today's shipping first.
     1 store orders that wait for a part; 2 late store orders; 3 suppliers to call, those with an
-    overdue shipment that store orders wait for first, then the one whose truck brings the part that runs
-    short next; 4 damp air; 5 stock; 6 demand plan. Inside a group the larger amount comes first."""
+    overdue shipment that store orders wait for first; 4 damp air; 5 stock; 6 demand plan. Inside a
+    group the larger amount comes first."""
     lines = []
     for part in packing(as_of)['parts']:
         lines.append((1, 0, 'blocked', part['productId'], part['value']))
@@ -789,7 +808,7 @@ def today(as_of, humid_hours=None):
         lines.append((2, 0, 'orders', SITE, late['value']))
     for s in suppliers(as_of):
         if s['call']:
-            lines.append((3, 0 if s['blocking'] else 1 if s['next'] else 2, 'supplier', s['id'], s['dueValue']))
+            lines.append((3, 0 if s['blocking'] else 1, 'supplier', s['id'], s['dueValue']))
     bands, sensitive = stock_bands(as_of)
     if humid_hours is not None and humid_hours >= MIN_HUMID_HOURS:
         lines.append((4, 0, 'humidity', SITE, sensitive['value']))

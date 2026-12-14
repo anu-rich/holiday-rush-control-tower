@@ -910,14 +910,17 @@ ClassMethod Shipments(ByRef parts, today As %Integer, shipDay As %Integer, Outpu
 /// <p>"nextShortage": the first ship day on which orders wait although the units are here, how many, and the
 /// part that stops them; null when the units are too few for the first day. When it is another part,
 /// "shipment" is the truck to ask about, picked as <method>Packing</method> orders them: the first one with the
-/// part that is overdue or promised by that day and can be here by then. "stillBlockedWithNext" are the orders
-/// that still wait when it arrives too; it counts from the first ship day on which it can be here.</p>
+/// part that is overdue or promised by that day and can be here by then. "others" are the other shipments with
+/// the part that are overdue or promised by that day: what the shortage leaves out, and why the call is a
+/// safeguard. "stillBlockedWithNext" are the orders that still wait when the truck arrives too; it counts from the
+/// first ship day on which it can be here.</p>
 /// {asOf, productId, name, packs, shipment: {uid, short, supplierId, supplierName, units, earliest} or null,
 /// days: [{shipDay, shipDayName, due, blocked, blockedValue, missing, packs, ships: [{orderId, customerId,
 /// customer, committedShipDate, units, value}], shipsValue, displaced: [the same], displacedValue,
 /// stillBlocked, stillBlockedValue, stillMissing: [{productId, name, missing}], stillBlockedWithNext}],
-/// nextShortage: {shipDay, shipDayName, orders, productId, name, missing, shipment: {as in Packing} or null}
-/// or null}, or "" when no order due by the next ship day waits for the part, or the shipment does not carry it.
+/// nextShortage: {shipDay, shipDayName, orders, productId, name, missing, shipment: {as in Packing} or null,
+/// others: {shipments, units, overdue: [{short, supplierName, units}]}, null for today's part} or null}, or ""
+/// when no order due by the next ship day waits for the part, or the shipment does not carry it.
 ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %String = "", shipmentId As %String = "", days As %Integer = 5) As %DynamicObject
 {
 	set asOf = ##class(HRCT.AsOf).Date(asOf), shipDay(1) = ..ShipDay($zdateh(asOf, 3))
@@ -1010,7 +1013,7 @@ ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %St
 		if 'day.stillBlocked continue
 		set part = day.stillMissing.%Get(0)
 		// orders that wait for the part itself on the first day: the units are too few
-		if (d > 1) || (part.productId '= productId) set next = {"shipDay":(day.shipDay), "shipDayName":(day.shipDayName), "orders":(day.stillBlocked), "productId":(part.productId), "name":(part.name), "missing":(part.missing), "shipment":null}
+		if (d > 1) || (part.productId '= productId) set next = {"shipDay":(day.shipDay), "shipDayName":(day.shipDayName), "orders":(day.stillBlocked), "productId":(part.productId), "name":(part.name), "missing":(part.missing), "shipment":null, "others":null}
 		quit
 	}
 	if '$isobject(next) quit result
@@ -1019,13 +1022,17 @@ ClassMethod WhatIf(asOf As %String = "", packs As %Integer = 0, productId As %St
 	if next.productId = productId quit result
 	set carry(next.productId) = ""
 	do ..Shipments(.carry, $zdateh(asOf, 3), $zdateh(next.shipDay, 3), .trucks)
-	set iter = trucks(next.productId).%GetIterator(), second = ""
+	set iter = trucks(next.productId).%GetIterator(), second = "", others = {"shipments":0, "units":0, "overdue":[]}
 	while iter.%GetNext(.k, .ship) {
 		if ('ship.overdue) && ('ship.byShipDay) continue
-		if ship.earliest ] next.shipDay continue
-		set second = ship
-		quit
+		if '$isobject(second) && '(ship.earliest ] next.shipDay) {
+			set second = ship
+			continue
+		}
+		set others.shipments = others.shipments + 1, others.units = others.units + ship.units
+		if ship.overdue do others.overdue.%Push({"short":(ship.short), "supplierName":(ship.supplierName), "units":(ship.units)})
 	}
+	set next.others = others
 	if '$isobject(second) quit result
 	set next.shipment = second
 	for d = 1:1:days {

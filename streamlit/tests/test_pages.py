@@ -87,7 +87,9 @@ class SupplierCallPageTest(unittest.TestCase):
         self.assertIn('Call North Pole Confections now about shipment c7ebaac4: 310 Gingerbread Cookies (10 ct), promised for Dec 8, 3 days overdue, '
                       'last position 3 km (2 miles) from the warehouse.', text)
         self.assertIn('Overdue: shipment c7ebaac4 with 310 Gingerbread Cookies (10 ct)', ' '.join(w.value for w in at.warning))
-        self.assertIn('by Thursday 6 store orders wait for 15 of them', ' '.join(w.value for w in at.warning))
+        self.assertIn('This part runs short next: if nothing else arrives, by Thursday 6 store orders wait for 15 of them; '
+                      '8 more shipments with 1,520 are promised by then.', ' '.join(w.value for w in at.warning))
+        self.assertIn('8 more shipments with 1,520 are promised by Thursday; a call about this one makes sure.', text)
         metrics = {m.label: m.value for m in at.metric}
         self.assertEqual(metrics['Value due Dec 12-18'], 'USD 36,543', 'the same as in the step below it')
         self.assertIn('13 open purchase orders due Dec 12-18 (USD 36,543, 6,230 units)', text)
