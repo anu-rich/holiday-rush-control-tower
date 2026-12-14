@@ -1,7 +1,7 @@
 # Holiday Rush Control Tower
 
 23 of the 140 store orders due to ship by Monday cannot be packed, because 50 packs of candy canes are missing.
-Control Tower names the two calls that save the week: an overdue truck with 440 packs is 55 km away, and another one with 310 packs of gingerbread cookies, the next part to run short, is 3 km away. If both arrive, 0, 0, 0, 0, 0 orders wait on the next five ship days instead of 23, 28, 32, 45, 51.
+One call can save Monday: an overdue truck with 440 packs is 55 km away, and with it all 23 orders ship. Control Tower also looks ahead: if nothing else arrives, by Thursday 6 orders wait for gingerbread cookies. Eight trucks with them are promised by then, and an overdue one is 3 km away.
 
 **[Online demo](https://holiday-rush.developer.iris-cloud.app/)** (no login) ·
 [Video](https://youtu.be/bODyhFvyi04) (2:31) ·
@@ -9,7 +9,7 @@ Control Tower names the two calls that save the week: an overdue truck with 440 
 [Install](#install) · [Bonus table](#bonus-table) ·
 [![CI](https://github.com/anu-rich/holiday-rush-control-tower/actions/workflows/ci.yml/badge.svg)](https://github.com/anu-rich/holiday-rush-control-tower/actions/workflows/ci.yml)
 
-![Sam's page: what stops today's orders, the two calls that save the week, five figures, and the list for today](https://github.com/anu-rich/holiday-rush-control-tower/raw/main/docs/control-tower.png)
+![Sam's page: what stops today's orders, what ships if the truck arrives, what runs short next, five figures, and the list for today](https://github.com/anu-rich/holiday-rush-control-tower/raw/main/docs/control-tower.png)
 
 Sam is CrunchCo's warehouse manager. The page runs on InterSystems Supply Chain Orchestrator (SCO); every line of its list is an SCO issue.
 
@@ -20,23 +20,23 @@ Sam is CrunchCo's warehouse manager. The page runs on InterSystems Supply Chain 
 Use the [online demo](https://holiday-rush.developer.iris-cloud.app/). The data is CrunchCo's snapshot of Friday, December 11, 2026, so the numbers are the same on any day.
 
 1. **Read the first sentence.** "23 of the 140 store orders due to ship by Monday cannot be packed: 50 Candy Canes (12 ct) are missing." Below it are the ways out: the overdue truck from Cocoa Ridge Chocolatiers (440), the next one from Golden Oven Bakery (430, promised for today), and the last resort, 50 from North Pole Confections in 2 days for USD 132: order by Saturday.
-2. **Ask "what if".** The page opens on the Cocoa Ridge truck: all 23 waiting orders ship by Monday, USD 1,975, and by Thursday 6 orders wait for 15 Gingerbread Cookies. The overdue truck that brings them is named too: North Pole Confections, 310, 3 km away. With both, the last row of the table reads 0, 0, 0, 0, 0. Type **20** into the field: 10 of the 23 ship, USD 545, and 13 wait. Press **North Pole Confections: 50**: Monday is saved, but by Tuesday 5 orders wait again. The list has the orders in the order they are packed.
-3. **Press "call them first".** A Streamlit page opens for Cocoa Ridge: the overdue truck, the supplier's deliveries against both dates, what is due, and the calls in order. The second "call them" opens the same page for North Pole Confections.
-4. **Press "Close the SCO issue with this note".** Back on Sam's page the call stands under "Handled today". It is the same issue in SCO, and SCO keeps the note as its resolution. Close the second call the same way: both are SCO issues. (In the online demo they open again after 10 minutes.)
+2. **Ask "what if".** The page opens on the Cocoa Ridge truck: all 23 waiting orders ship by Monday, USD 1,975. The table looks five ship days ahead: if nothing else arrives, by Thursday 6 orders wait for 15 Gingerbread Cookies. The line beside it says how sure Thursday is: 8 more shipments with 1,520 are promised by then, and an overdue truck with 310, from North Pole Confections, is 3 km away. With that one too the last row reads 0, 0, 0, 0, 0. Type **20** into the field: 10 of the 23 ship, USD 545, and 13 wait. Press **North Pole Confections: 50**: Monday is saved, but by Tuesday 5 orders wait again. The list has the orders in the order they are packed.
+3. **Press "call them first".** A Streamlit page opens for Cocoa Ridge: the overdue truck, the supplier's deliveries against both dates, what is due, and the calls in order. The "call them" under the "what if" opens the same page for North Pole Confections.
+4. **Press "Close the SCO issue with this note".** Back on Sam's page the call stands under "Handled today". It is the same issue in SCO, and SCO keeps the note as its resolution. Every call is an SCO issue and closes the same way. (In the online demo a closed line opens again after 10 minutes.)
 5. **Read the five figures.**
    - Supplier deliveries that kept the promised date: **59.6 %** (994 of 1,667).
    - Stock that expires within 21 days and can no longer ship to stores: **52.6 %** of units (64,569 of 122,783).
    - Store orders due to ship by Monday: **23** of 140 cannot be packed (117 can).
    - Revenue of store orders to date: **USD 361,968**.
    - Damp air: **19** damp hours by Monday evening, 17 of them in a row from Monday, 01:00.
-6. **Read "Today", top down**: 82 late store orders to pack, two more suppliers to call, soft goods to move away from the dock doors, three lots to ship today. [The full walk-through](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/TOUR.md) has every line.
+6. **Read "Today", top down**: 82 late store orders to pack, four suppliers to call, soft goods to move away from the dock doors, three lots to ship today. [The full walk-through](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/TOUR.md) has every line.
 7. **Press "How this is computed"** under any figure.
 
 ## The contest's four tasks
 
 | Task | What Sam gets | See |
 |---|---|---|
-| 1. Late suppliers | the overdue truck that stops orders, what ships if it arrives, what runs short next and which truck brings it, whom to call, who can deliver instead; on-time rate against the promised and the requested date | [`HRCT.Metrics`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/src/HRCT/Metrics.cls) |
+| 1. Late suppliers | the overdue truck that stops orders, what ships if it arrives, what runs short next and which trucks are due with it, whom to call, who can deliver instead; on-time rate against the promised and the requested date | [`HRCT.Metrics`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/src/HRCT/Metrics.cls) |
 | 2. Expiring stock | which lots to ship first, by which day, and which to pull; an API for the next lot to pick | [REST API](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/REFERENCE.md#rest-api) |
 | 3. Damp air | the damp hours of the weekend and the goods at risk; one issue per damp spell | [`HRCT.Weather.Service`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/src/HRCT/Weather/Service.cls) |
 | 4. One screen | this page, and an IRIS BI dashboard that also runs in Streamlit | [Streamlit](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/docs/STREAMLIT.md) |
@@ -107,7 +107,7 @@ Total: 26 points (Build Your Own Dataset 3, Business Intelligence Visualization 
 
 - **The backup suppliers are invented.** The contest data does not say who else could deliver a part. This entry adds 66 records of spare capacity, lead time and price, made by [`tools/generate_capacity.py`](https://github.com/anu-rich/holiday-rush-control-tower/blob/main/tools/generate_capacity.py) with fixed rules and a seeded random generator. No supplier confirmed anything. "North Pole Confections, 50 in 2 days for USD 132" comes from this file.
 - **The rest is the contest's data**, which is fictional too, and the recorded weather of that weekend from Open-Meteo.
-- **One date.** Everything is computed for 2026-12-11; another date can be replayed. The five ship days of the "what if" count the stock in the building today and the trucks named, and nothing else that arrives or leaves.
+- **One date.** Everything is computed for 2026-12-11; another date can be replayed. The five ship days of the "what if" count the stock in the building today and the trucks in the table, and nothing else that arrives or leaves; how many more shipments are promised stands beside it.
 - **SCO rounds percentage KPIs up.** The tile says 59.6 % kept the promise; SCO's KPI next to it says 41 % late (673 of 1,667).
 - **Streamlit draws pivot-table and KPI widgets only.** Meters, scorecards and maps appear as tables. It only reads IRIS BI, with one account.
 - **Not tested on a machine with more than 20 CPU cores**, where the Community Edition's licence may stop IRIS from starting.

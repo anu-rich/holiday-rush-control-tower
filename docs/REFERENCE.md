@@ -65,7 +65,7 @@ Base URL `http://localhost:52773/hrct/api/v1`, Basic authentication, JSON in and
 |---|---|
 | `GET /today` | the first sentence, the ways out it names, and the action list; each line has its amount, what the amount is, and its SCO issue |
 | `GET /packing?asOf=` | the store orders due by the next ship day: which can be packed, which part stops the others, the shipments that carry it, who can deliver instead, and the orders that wait |
-| `GET /what-if?packs=20`, `?shipment={uid}`, `&days=1..5`, `&asOf=` | the waiting orders that ship if 20 more units of the missing part, or those of that shipment, arrive by the next ship day, in the order they are packed and with their value; the orders that would wait instead; what is still missing; for that day and the four ship days after it. `nextShortage`: what runs short next, and the truck that brings it |
+| `GET /what-if?packs=20`, `?shipment={uid}`, `&part={id}`, `&days=1..5`, `&asOf=` | the waiting orders that ship if 20 more units of the missing part, or those of that shipment, arrive by the next ship day, in the order they are packed and with their value; the orders that would wait instead; what is still missing; for that day and the four ship days after it. `nextShortage`: what runs short next if nothing else arrives, the truck to ask about, and how many other shipments with the part are overdue or promised by then. `part`: another part that orders wait for; without it, the one whose waiting orders are worth the most |
 | `POST /actions/{uid}/close` | closes the line's SCO issue with `{"note":"..."}` as the comment |
 | `GET /tiles` | the five tiles with exact figures |
 | `GET /kpis` | this application's SCO Business KPI values, read through SCO's Analytics API |

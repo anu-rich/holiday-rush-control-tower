@@ -3,8 +3,8 @@
     python3 .github/scripts/video.py OUTPUT_DIR
 
 Needs Playwright with Chromium and ffmpeg. One browser tab walks through Sam's page with its "what if",
-the two supplier calls in Streamlit, each closed as an SCO issue with a note, and the IRIS BI dashboard in
-Streamlit. Captions are drawn over the page while it is recorded. Playwright's
+the call to the supplier whose truck stops Monday, closed as an SCO issue with a note, and the IRIS BI dashboard
+in Streamlit. Captions are drawn over the page while it is recorded. Playwright's
 recording is then encoded as H.264 MP4, 1280x720, no audio, low frame rate; the script fails if the
 video is longer than 5 minutes or larger than 9 MB.
 """
@@ -129,8 +129,8 @@ def record(out):
         page.locator('#whatif').wait_for(state='visible', timeout=60000)
         film.caption('23 of the 140 store orders due to ship by Monday cannot be packed: 50 packs of candy canes are missing.', 8)
         film.caption('Sam, the warehouse manager, sees it in the first sentence, with the trucks that can still bring the missing packs and, as the last resort, another supplier.', 8)
-        film.caption('What if the overdue truck arrives? All 23 orders ship by Monday. By Thursday the next part runs short: 6 orders wait for gingerbread cookies.', 9)
-        film.caption('A second overdue truck brings them, 3 km away. If both trucks arrive, no order waits on any of the five ship days.', 9)
+        film.caption('What if the overdue truck arrives? All 23 orders ship by Monday.', 7)
+        film.caption('The page also looks ahead: if nothing else arrives, by Thursday 6 orders wait for gingerbread cookies. 8 more shipments are promised by then, and an overdue one is 3 km away.', 11)
         packs = page.locator('#packs')
         packs.click()
         packs.press('Control+A')
@@ -156,25 +156,14 @@ def record(out):
                          'The truck arrives Saturday at 10:00; no order with North Pole needed.')
         film.show(page.get_by_text('is closed with your note'), 'SCO keeps the note as the issue\'s resolution.', 5, 'center')
 
-        # 3. The second call, about the part that runs short next
-        film.goto(BASE + '/hrct/ui/', page.locator('#lines li'))
-        page.locator('#whatif').wait_for(state='visible', timeout=60000)
-        film.caption('The second call: the truck with the gingerbread cookies.', 4)
-        page.locator('#whatif-next a').click()
-        page.get_by_text('Call North Pole Confections today').first.wait_for(timeout=180000)
-        film.wait(1.5)
-        film.caption('North Pole Confections is on time with 94 percent of its deliveries. The reason to call is its overdue truck: Thursday\'s orders need the cookies.', 9)
-        film.close_issue('This call is an SCO issue too, closed the same way.', 'It unloads this afternoon.')
-        film.wait(2)
-
-        # 4. Back on Sam's page
+        # 3. Back on Sam's page
         film.goto(BASE + '/hrct/ui/', page.locator('#lines li'))
         handled = page.locator('#handled-box')
         handled.wait_for(state='visible', timeout=60000)
         handled.locator('summary').click()
-        film.show(handled, 'Back on Sam\'s page, both calls have moved to "Handled today", with their notes.', 8, 'center')
+        film.show(handled, 'Back on Sam\'s page, the call to Cocoa Ridge has moved to "Handled today", with the note.', 8, 'center')
 
-        # 5. The IRIS BI dashboard in Streamlit, with its filter control
+        # 4. The IRIS BI dashboard in Streamlit, with its filter control
         film.goto(STREAMLIT + '/dashboards', page.get_by_text('Humidity in the next 72 hours'))
         film.wait(2)
         film.caption('The IRIS BI dashboard, drawn in Streamlit from its own definition through the same REST API.', 9)
@@ -184,7 +173,7 @@ def record(out):
         box.locator('[data-baseweb="select"]').first.click()
         page.get_by_role('option', name='UPS', exact=True).click()
         film.wait(8)
-        film.caption('Two calls about two trucks can save the week. Golden Oven Bakery and Prairie Crunch Snacks are next, about the orders due in the next 7 days.', 9)
+        film.caption('Sam\'s first call is about the truck that stops Monday. Then Golden Oven Bakery and Prairie Crunch Snacks, and North Pole Confections to make sure of Thursday.', 10)
         film.caption('Recorded automatically from the running application; captions instead of a voice.', 6)
         film.caption('', 1)
         video = page.video.path()

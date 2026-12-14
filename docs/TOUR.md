@@ -24,11 +24,14 @@ of that weekend (see [the as-of date](REFERENCE.md#the-as-of-date) for other dat
    | 440, the Cocoa Ridge truck | all 23, USD 1,975 | 0, 0, 0, 6, 12 |
    | 440, and the truck with 310 Gingerbread Cookies | all 23, USD 1,975 | 0, 0, 0, 0, 0 |
 
-   Buying 50 saves Monday only. The Cocoa Ridge truck is enough until Wednesday; by Thursday the next part runs short,
-   and 6 orders wait for 15 Gingerbread Cookies. The truck that brings them is named like the first one, overdue ones
-   first: North Pole Confections, shipment `c7ebaac4` with 310, promised for Dec 8, 3 km away. That is the second call.
-   With both trucks no order due by Friday waits. Orders are packed oldest first, so a few packs can also push an
-   order back: with 10 packs, 5 orders ship and 1 that could ship before now waits. The page says so and lists it.
+   Buying 50 saves Monday only. The Cocoa Ridge truck is enough until Wednesday; then the next part runs short: if nothing
+   else arrives, by Thursday 6 orders wait for 15 Gingerbread Cookies. The page says how sure Thursday is: 8 more shipments
+   with 1,520 of them are promised by then. Any one of the 8 alone gives the five zeros of the last row, and by their
+   suppliers' own record the 5 that are promised by Dec 14 come in time in 91 to 97 % of cases. One more is overdue and
+   only 3 km away: shipment `c7ebaac4` from North Pole Confections with 310. A call to them makes sure.
+
+   Orders are packed oldest first, so a few packs can also push an order back: with 10 packs, 5 orders ship and 1 that
+   could ship before now waits. The page says so and lists it.
 3. **Five figures** answer "how are we doing?":
    - supplier deliveries that kept the promised date: **59.6 %** (994 of 1,667). Against the date CrunchCo
      asked for it is 82.8 %, and there two suppliers stand out: Prairie Crunch Snacks (40.4 % late) and
@@ -48,13 +51,13 @@ of that weekend (see [the as-of date](REFERENCE.md#the-as-of-date) for other dat
    2. **Pack the 82 late store orders today; chase 87 that are on trucks**: stock covers all 82; the
       87 are with UPS (36), DHL (26) and FedEx (25), 70 past the carrier's ETA.
    3. **Call Cocoa Ridge Chocolatiers**, about that truck. Its record is good (10.5 % late); the call is
-      for the candy canes.
-   4. **Call North Pole Confections**, about the truck of the next shortage: `c7ebaac4` with 310 Gingerbread
-      Cookies, 3 days overdue, 3 km away. Its record is better still (5.6 % late); the call is for Thursday.
-   5. Call Golden Oven Bakery, and ask about its truck with the candy canes too: 106 of 292 deliveries
+      for the candy canes. It stops the next ship day, so it comes first; the other calls follow by amount.
+   4. Call Golden Oven Bakery, and ask about its truck with the candy canes too: 106 of 292 deliveries
       late (36.3 %), 18 purchase orders due Dec 12-18 (USD 56,785). If they cannot confirm: North Pole
       Confections can cover 3,220 units, Ribbon & Box Packaging 3,110.
-   6. Call Prairie Crunch Snacks: 108 of 267 late (40.4 %), 17 orders due (USD 54,180).
+   5. Call Prairie Crunch Snacks: 108 of 267 late (40.4 %), 17 orders due (USD 54,180).
+   6. Call North Pole Confections (USD 36,543), to make sure of Thursday: its shipment `c7ebaac4` with 310
+      Gingerbread Cookies is 3 days overdue and 3 km away. Its record is good (5.6 % late).
    7. Damp air for 19 h, 17 of them in a row from Monday 01:00: move cookies, candy and snacks away from
       the dock doors.
    8. Ship 3 lots today and 2 more by Tuesday; pull 8 expired lots. The three (USD 19,701) have their last
@@ -70,7 +73,7 @@ of that weekend (see [the as-of date](REFERENCE.md#the-as-of-date) for other dat
 
    ![The supplier call in Streamlit](streamlit-supplier-call.png)
 6. **Act and close.** Sam writes what was agreed in the note box and closes the SCO issue with it. SCO
-   keeps the note as the issue's resolution; the line moves to "Handled today". Each of the two calls has its own
+   keeps the note as the issue's resolution; the line moves to "Handled today". Each call has its own
    issue. (In the online demo a closed line opens again after 10 minutes.)
 7. **Check a number, go deeper.** Each figure and line links to [how it is computed](../web/how.html); each
    tile shows an SCO Business KPI on the same data, for example `HRCTSupplierLatePromisedPct` = 41 % (673

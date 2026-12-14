@@ -58,7 +58,7 @@ p { font-size: 20px; line-height: 1.45; color: #5d6676; margin: 0; }
 .foot { position: absolute; left: 56px; bottom: 40px; font-size: 16px; color: #5d6676; }
 </style></head><body>
 <div class="left"><img alt="" src="data:image/svg+xml;base64,%(logo)s"><h1>%(headline)s</h1>
-<p>Control Tower names the two calls that save the week: an overdue truck with 440 packs is 55 km away, and another one with 310 packs of gingerbread cookies, the next part to run short, is 3 km away. If both arrive, 0, 0, 0, 0, 0 orders wait on the next five ship days instead of 23, 28, 32, 45, 51.</p></div>
+<p>One call can save Monday: an overdue truck with 440 packs is 55 km away, and with it all 23 orders ship. Control Tower also looks ahead: if nothing else arrives, by Thursday 6 orders wait for gingerbread cookies. Eight trucks with them are promised by then, and an overdue one is 3 km away.</p></div>
 <img class="shot" alt="" src="data:image/png;base64,%(shot)s">
 <div class="foot">An application for InterSystems Supply Chain Orchestrator</div>
 </body></html>'''
@@ -149,7 +149,7 @@ def main(out):
         page.get_by_text('Whom to call').first.wait_for(timeout=120000)
         page.wait_for_timeout(3000)
         shot(page, out, 'streamlit-supplier-call.png')
-        page.goto(STREAMLIT + '/?supplier=SUP-0001', wait_until='networkidle')  # the second call
+        page.goto(STREAMLIT + '/?supplier=SUP-0001', wait_until='networkidle')  # the truck with the part that runs short next
         page.get_by_text('Whom to call').first.wait_for(timeout=120000)
         page.wait_for_timeout(3000)
         shot(page, out, 'streamlit-second-call.png')

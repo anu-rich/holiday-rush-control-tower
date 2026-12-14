@@ -25,7 +25,7 @@ dashboards, on this computer only).
 
 Log in as `superuser` with password `SYS` (the Community Edition's default); the browser asks once.
 The Streamlit pages need no login: the app signs in to IRIS itself and listens on 127.0.0.1 only.
-CI asks every address of this table after every install.
+CI asks every address of this table with every push to `main`.
 
 <!-- ci:urls -->
 | What | Address |
